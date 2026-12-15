@@ -54,9 +54,10 @@ namespace THPrac::TH15 {
         {
             out.mode = *mMode;
             out.stage = *mStage;
-            out.section = out.mode ? CalcSection() : 0;
-            out.phase = out.mode && SpellPhase() ? *mPhase : 0;
-            out.dlg = SectionHasDlg(out.section) && *mDlg;
+            out.section = CalcSection();
+            out.phase = SpellPhase() ? *mPhase : 0;
+            if (SectionHasDlg(out.section))
+                out.dlg = *mDlg;
 
             out.score = *mScore;
             out.doremy_normal_1_phase = *mDoremyNormal1Phase;
@@ -68,7 +69,8 @@ namespace THPrac::TH15 {
             out.power = *mPower;
             out.value = *mValue;
             out.graze = *mGraze;
-            out.reisen_shield = out.mode && HasShield() ? *mReisenShield : 0;
+            if (HasShield())
+                out.reisen_shield = *mReisenShield;
         }
 
     protected:
