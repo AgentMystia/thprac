@@ -4,14 +4,19 @@
 #include <functional>
 #include <initializer_list>
 #include <utility>
+#include <cstdint>
+#ifndef THPRAC_PORTABLE
 #define NOMINMAX
 #include <Windows.h>
 
 #include "thprac_gui_impl_win32.h"
+#endif
 #include "thprac_gui_input.h"
 #include "thprac_gui_locale.h"
+#ifndef THPRAC_PORTABLE
 #include "thprac_hook.h"
 #include "utils/utils.h"
+#endif
 
 namespace THPrac {
 void HelpMarker(const char* desc);
@@ -25,13 +30,20 @@ ImVec2 ImScaleCenter();
 void ImScaleEnd(float scaleX, float scaleY, ImVec2 center = ImScaleCenter());
 
 namespace Gui {
+#ifdef THPRAC_PORTABLE
+    // Hosts supply logical key events through InGameInputGet.
+    // Use the same indices when the platform has no Win32 key definitions.
+#ifndef VK_LEFT
+    enum { VK_LEFT = 37, VK_UP, VK_RIGHT, VK_DOWN, VK_LSHIFT = 160 };
+#endif
+#endif
     class GameGuiWnd {
     public:
         struct Viewport {
-            DWORD X;
-            DWORD Y;
-            DWORD Width;
-            DWORD Height;
+            uint32_t X;
+            uint32_t Y;
+            uint32_t Width;
+            uint32_t Height;
         };
         struct StyleValue {
             ImGuiStyleVar style;
@@ -617,6 +629,7 @@ namespace Gui {
         bool operator()();
     };
 
+#ifndef THPRAC_PORTABLE
     class GuiHotKey {
         // private:
     protected:
@@ -768,6 +781,7 @@ namespace Gui {
     //     bool mIsTiming = false;
     // };
 
+#endif
     class GuiNavFocus {
     public:
         GuiNavFocus(std::initializer_list<int> arr_id)
@@ -821,6 +835,7 @@ namespace Gui {
 }
 }
 
+#ifndef THPRAC_PORTABLE
 #define HOTKEY_DEFINE(name, txt, keytxt, vkey) ::THPrac::Gui::GuiHotKey name { txt, keytxt, vkey, make_hook_array<
 
 #if __INTELLISENSE__
@@ -832,3 +847,4 @@ namespace Gui {
 #endif
 
 #define HOTKEY_ENDDEF() >()}
+#endif

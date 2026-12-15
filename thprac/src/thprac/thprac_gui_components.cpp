@@ -1,7 +1,11 @@
 ﻿#include "thprac_gui_components.h"
 #include "imgui_internal.h"
+#include <cmath>
+#include <cstdio>
+#ifndef THPRAC_PORTABLE
 #include <Shlwapi.h>
 #include <format>
+#endif
 
 namespace THPrac
 {
@@ -87,7 +91,14 @@ namespace THPrac
 
 	namespace Gui
 	{
-		bool GuiNavFocus::mGlobalDisable = false;
+#ifdef THPRAC_PORTABLE
+        // The host already owns the frame, font atlas, and keyboard mapping.
+        locale_t __glocale_current = LOCALE_ZH_CN;
+        bool InGameInputGet(int key) { return ImGui::IsKeyPressed(key == VK_LSHIFT ? 16 : key); }
+        bool InGameInputGetConfirm() { return ImGui::IsKeyPressed(13, false); }
+        int KeyboardInputUpdate(int key) { return ImGui::IsKeyPressed(key, false); }
+#endif
+        bool GuiNavFocus::mGlobalDisable = false;
         void GameGuiWnd::Update()
             {
                 OnPreUpdate();
@@ -500,6 +511,7 @@ namespace THPrac
 
 
 
+#ifndef THPRAC_PORTABLE
         bool GuiHotKey::OnWidgetUpdate()
         {
             const char* text = mText ? mText : LocaleGetStr(mTextRef);
@@ -589,6 +601,7 @@ namespace THPrac
         //     return (mElapsed.QuadPart * 1000000 / mFreq.QuadPart);
         // }
 
+#endif
         void GuiNavFocus::operator()()
         {
             if (mGlobalDisable)

@@ -13,14 +13,14 @@ namespace Gui {
     void LocaleSet(locale_t locale);
     void LocaleAutoSet();
     extern locale_t __glocale_current;
-    __forceinline locale_t LocaleGet()
+    inline locale_t LocaleGet()
     {
         return __glocale_current;
     }
-    __forceinline const char** LocaleGetCurrentGlossary() {
+    inline const char** LocaleGetCurrentGlossary() {
         return th_glossary_str[LocaleGet()];
     };
-    __forceinline const char* LocaleGetStr(th_glossary_t name) {
+    inline const char* LocaleGetStr(th_glossary_t name) {
         return LocaleGetCurrentGlossary()[name];
     };
 
@@ -39,7 +39,7 @@ namespace Gui {
 
 }
 
-__forceinline const char* S(th_glossary_t name)
+inline const char* S(th_glossary_t name)
 {
     return Gui::LocaleGetStr(name);
 }
