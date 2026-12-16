@@ -1772,6 +1772,28 @@ bool CloneReplayWithParams(const std::wstring& rep_path, const std::string& para
 
 #pragma region Virtual File System
 
+#ifdef THPRAC_PORTABLE
+void VFile::Write(const char* data)
+{
+    if (!data) {
+        valid = false;
+        return;
+    }
+    Write(data, std::strlen(data));
+}
+void VFile::Write(const void* data, size_t length)
+{
+    if (!CanTransfer(data, length)) return;
+    std::memmove(mBuffer + mPos, data, length);
+    mPos += length;
+}
+void VFile::Read(void* buffer, unsigned int length)
+{
+    if (!CanTransfer(buffer, length)) return;
+    std::memmove(buffer, mBuffer + mPos, length);
+    mPos += length;
+}
+#else
 void VFile::Write(const char* data)
 {
     unsigned int i = 0;
@@ -1801,6 +1823,7 @@ void VFile::Read(void* buffer, unsigned int length)
     }
     mPos += length;
 }
+#endif
 #pragma endregion
 
 

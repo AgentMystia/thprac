@@ -524,6 +524,9 @@ public:
 
     void SetFile(void* buffer, size_t size)
     {
+#ifdef THPRAC_PORTABLE
+        if (!buffer && size) valid = false;
+#endif
         mBuffer = (uint8_t*)buffer;
         mSize = size;
         mPos = 0;
@@ -544,17 +547,23 @@ public:
     }
 
     void Write(const char* data);
+#ifdef THPRAC_PORTABLE
+    void Write(const void* data, size_t length);
+    VFile& operator<<(const char* text)
+    {
+        Write(text);
+        return *this;
+    }
+#else
     void Write(void* data, unsigned int length);
+#endif
     void Read(void* buffer, unsigned int length);
 
     template <typename T>
     VFile& operator<<(T data)
     {
 #ifdef THPRAC_PORTABLE
-        if (!valid || mPos > mSize || sizeof(T) > mSize - mPos)
-            valid = false;
-        else
-            Write(&data, sizeof(T));
+        Write(&data, sizeof(T));
 #else
         *(T*)(mBuffer + mPos) = data;
         mPos += sizeof(T);
@@ -596,6 +605,14 @@ public:
 
 #endif
 private:
+#ifdef THPRAC_PORTABLE
+    bool CanTransfer(const void* data, size_t length)
+    {
+        if (mPos > mSize || length > mSize - mPos || (length && (!data || !mBuffer)))
+            valid = false;
+        return valid && length != 0;
+    }
+#endif
     uint8_t* mBuffer = nullptr;
     size_t mSize = 0;
     size_t mPos = 0;
