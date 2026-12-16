@@ -3112,14 +3112,18 @@ void TH16Init()
 
     static std::vector<const th16::EclResource*> modifiedScripts;
     static bool selectingSpell;
-    MOD_HOOK(th16::GameSession::activate_title_menu, HEAD)
-    void th16_param_reset(th16::GameGlobals& globals)
+    static void restoreSubSeason(th16::GameGlobals& globals)
     {
         if (thSubSeasonB >= 0) {
             globals.season = thSubSeasonB;
             globals.difficulty = globals.last_difficulty;
             thSubSeasonB = -1;
         }
+    }
+    MOD_HOOK(th16::GameSession::activate_title_menu, HEAD)
+    void th16_param_reset(th16::GameGlobals& globals)
+    {
+        restoreSubSeason(globals);
         selectingSpell = false;
         modifiedScripts.clear();
         THGuiRep::singleton().State(1);
