@@ -44,6 +44,39 @@
       },
       "web": {},
       "native": {}
+    },
+    "th17": {
+      "game": {
+        "web/cpp/game/TitleAnimalMenu": "web/cpp/game/TitleAnimalMenu",
+        "web/cpp/game/TitleSpellPractice": "web/cpp/game/TitleSpellPractice",
+        "web/cpp/game/Replay": "web/cpp/game/Replay",
+        "web/cpp/game/RunGameplay": "web/cpp/game/RunGameplay",
+        "web/cpp/game/PlayerLife": "web/cpp/game/PlayerLife",
+        "web/cpp/game/PlayerLifecycle": "web/cpp/game/PlayerLife",
+        "web/cpp/game/BombController": "web/cpp/game/BombController",
+        "web/cpp/game/EnemyDamage": "web/cpp/game/EnemyDamage",
+        "web/cpp/game/EnemyRuntime": "web/cpp/game/EnemyRuntime",
+        "web/cpp/game/EclInterpreter": "web/cpp/game/EclContext",
+        "web/cpp/game/RoaringSystem": "web/cpp/game/RoaringSystem",
+        "web/cpp/game/ItemSpirits": "web/cpp/game/ItemSpirits",
+        "web/cpp/game/EnemyMovementCommands": "web/cpp/game/EnemyMovementCommands",
+        "web/cpp/game/GameProgression": "web/cpp/game/GameProgression",
+        "web/cpp/game/ItemCollection": "web/cpp/game/ItemCollection",
+        "web/cpp/game/DamageSources": "web/cpp/game/DamageSources",
+        "web/cpp/game/SpellCard": "web/cpp/game/SpellCard",
+        "web/cpp/game/SpellDraw": "web/cpp/game/SpellDraw",
+        "web/cpp/game/GameStart": "web/cpp/game/GameStart",
+        "web/cpp/game/EclThreads": "web/cpp/game/EclThreads"
+      },
+      "host": {
+        "web/cpp/sdl/Application": "web/cpp/sdl/ApplicationState",
+        "web/cpp/sdl/FileStore": "web/cpp/sdl/FileStore",
+        "web/cpp/sdl/ApplicationGame": "web/cpp/sdl/ApplicationState",
+        "web/cpp/sdl/AudioDevice": "web/cpp/sdl/AudioDevice",
+        "portable/sdl/Renderer": "portable/sdl/Renderer"
+      },
+      "web": {},
+      "native": {}
     }
   }
 }

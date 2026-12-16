@@ -1,9 +1,11 @@
 #include "sdl.hpp"
 #include "imgui.h"
+#include "imgui_internal.h"
 #include "backends/imgui_impl_opengl3.h"
 #include <SDL3/SDL.h>
 #include <eagler/presentation/SdlGameViewport.hpp>
 #include <cfloat>
+#include <cmath>
 #include <deque>
 #include <algorithm>
 #include "thprac_gui_impl_win32.h"
@@ -67,6 +69,27 @@ void ImplWin32UpdateMousePos(bool)
 }
 
 namespace Sdl {
+void reset_input() {
+    std::fill_n(previous,256,false);
+    g_input_opt.reset();
+    g_fast_re_opt.fast_retry_count_down=0;
+    pointer={};
+}
+
+void pointer_position(int type, float x, float y) {
+    if (!g_gameGuiContext || !std::isfinite(x) || !std::isfinite(y)) return;
+    pointer.pos = {x, y};
+    if (type == 1 || type == 2) pointer.button(type == 1);
+}
+
+bool captures_pointer() {
+    return g_gameGuiContext && g_gameGuiContext->IO.WantCaptureMouse;
+}
+
+bool captures_keyboard() {
+    return g_gameGuiContext && g_gameGuiContext->IO.WantTextInput;
+}
+
 void pointer_event(const SDL_Event& event) {
     if (!g_gameGuiContext) return;
     auto& p=pointer;
@@ -74,10 +97,7 @@ void pointer_event(const SDL_Event& event) {
     case SDL_EVENT_WINDOW_FOCUS_LOST:
     case SDL_EVENT_WINDOW_MINIMIZED:
     case SDL_EVENT_WILL_ENTER_BACKGROUND:
-        std::fill_n(previous,256,false);
-        g_input_opt.reset();
-        g_fast_re_opt.fast_retry_count_down=0;
-        p={};
+        reset_input();
         return;
     case SDL_EVENT_WINDOW_MOUSE_LEAVE:
         if (!p.down) p.pos={-FLT_MAX,-FLT_MAX};
