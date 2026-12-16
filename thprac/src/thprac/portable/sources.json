@@ -131,6 +131,31 @@
         "runtimes/th12/portable/sdl",
         "desktop"
       ]
+    },
+    "th11": {
+      "game": {
+        "web/cpp/game/GameSession": "web/cpp/game/GameSession",
+        "web/cpp/game/TitleMenu": "web/cpp/game/TitleMenu",
+        "web/cpp/game/TitleOptions": "web/cpp/game/TitleMenu",
+        "web/cpp/game/GameBattle": "web/cpp/game/GameBattle",
+        "web/cpp/game/PlayerMotion": "web/cpp/game/PlayerMotion",
+        "web/cpp/game/ReplayRecorder": "web/cpp/game/ReplayRecorder",
+        "web/cpp/game/PlayerFrame": "web/cpp/game/PlayerFrame",
+        "web/cpp/game/EnemyFrame": "web/cpp/game/EnemyFrame",
+        "web/cpp/game/EnemyStateCommands": "web/cpp/game/EnemyCommands",
+        "web/cpp/game/SpellController": "web/cpp/game/GameBattle",
+        "web/cpp/game/Hud": "web/cpp/game/Hud",
+        "web/cpp/game/GameSessionResources": "web/cpp/game/GameSessionResources",
+        "web/cpp/game/EnemyScript": "web/cpp/game/EnemyScript",
+        "web/cpp/game/StageScript": "web/cpp/game/Stage",
+        "web/cpp/game/StageCompletion": "web/cpp/game/StageCompletion"
+      },
+      "host": {
+        "web/cpp/sdl/AudioDevice": "web/cpp/sdl/AudioDevice",
+        "portable/sdl/Renderer": "portable/sdl/Renderer"
+      },
+      "web": {},
+      "native": {}
     }
   }
 }
