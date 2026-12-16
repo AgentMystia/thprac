@@ -188,6 +188,30 @@
       },
       "web": {},
       "native": {}
+    },
+    "th12": {
+      "game": {
+        "src/game/GameSession": "src/game/GameState",
+        "src/game/StageFlow": "src/game/StageFlow",
+        "src/game/Application": "src/game/GameState",
+        "src/game/PlayerSystem": "src/game/GameState",
+        "src/game/Items": "src/game/Items",
+        "src/game/EnemyManager": "src/game/GameState",
+        "src/game/SpellController": "src/game/GameState",
+        "src/game/Dialogue": "src/game/GameState",
+        "src/game/EclInterpreter": "src/game/GameState",
+        "src/game/Ufo": "src/game/Ufo",
+        "src/game/LaserWorld": "src/game/LaserWorld"
+      },
+      "host": {},
+      "web": {},
+      "native": {},
+      "includes": [
+        "src",
+        "src/game",
+        "portable/sdl"
+      ],
+      "drawData": true
     }
   }
 }

@@ -542,7 +542,11 @@ static const ImWchar __thprac_loc_range_ChineseFull[] = {
         }
     }
 #else
+#ifdef THPRAC_MEMORY_FONT
+    const void* LocaleFontBytes(size_t* size);
+#else
     const char* LocaleFontPath();
+#endif
 #endif
     bool LocaleCreateFont(float font_size)
     {
@@ -585,6 +589,12 @@ static const ImWchar __thprac_loc_range_ChineseFull[] = {
 
 #else
             size_t fontDataSize = 0;
+#ifdef THPRAC_MEMORY_FONT
+            auto* bytes = LocaleFontBytes(&fontDataSize);
+            if (!bytes || !fontDataSize || fontDataSize > std::numeric_limits<int>::max()) return false;
+            fontData = ImGui::MemAlloc(fontDataSize);
+            if (fontData) std::memcpy(fontData, bytes, fontDataSize);
+#else
             void* bytes = SDL_LoadFile(LocaleFontPath(), &fontDataSize);
             if (!bytes || !fontDataSize || fontDataSize > std::numeric_limits<int>::max()) {
                 SDL_free(bytes);
@@ -593,6 +603,7 @@ static const ImWchar __thprac_loc_range_ChineseFull[] = {
             fontData = ImGui::MemAlloc(fontDataSize);
             if (fontData) std::memcpy(fontData, bytes, fontDataSize);
             SDL_free(bytes);
+#endif
             if (!fontData) return false;
 #endif
             // Add Font

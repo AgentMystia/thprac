@@ -25,6 +25,14 @@ namespace THPrac {
     void FastRetry(int thprac_mode);
 
 #ifdef THPRAC_PORTABLE
+#ifdef THPRAC_DRAW_TEXTURES
+    struct DrawImage {
+        int width, height;
+        unsigned char* pixels;
+        unsigned serial;
+    };
+    void ReleaseImage(ImTextureID texture);
+#endif
     ImTextureID ReadImage(const char* fileName, const unsigned char* srcData, size_t srcSz, ImVec2* sizeOut = nullptr);
     void ReleaseCursor();
 #else

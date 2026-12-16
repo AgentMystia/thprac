@@ -5,6 +5,19 @@
 #include <rapidjson/document.h>
 #include <rapidjson/stringbuffer.h>
 #include <rapidjson/writer.h>
+#include <eagler/thprac/PracticeMobilePanels.hpp>
+#include "game/GameState.hpp"
+#include "game/GameSession.hpp"
+#include "game/EclInterpreter.hpp"
+#include "game/EnemyLife.hpp"
+#include "game/LaserWorld.hpp"
+#include "game/StageFlow.hpp"
+#include "hooks.hpp"
+#include "portable/sdl.hpp"
+#include "thprac_games_hooks.h"
+#include <bit>
+#include <sstream>
+#include <unordered_set>
 #endif
 #include "thprac_utils.h"
 #include <format>
@@ -34,6 +47,10 @@ namespace TH12 {
         uint32_t flags; // 0x70
     };
 
+#ifdef THPRAC_PORTABLE
+    static bool gameVisible;
+    static uint32_t pressedKeys, repeatedKeys;
+#else
     struct Player {
         char gap0[35208];
         PlayerDamageSource damage_sources[129];
@@ -54,6 +71,7 @@ namespace TH12 {
         REPLAY_MGR_PTR = 0x4b4518,
     };
 
+#endif
     using std::pair;
     struct THPracParam {
         int32_t mode;
@@ -239,7 +257,7 @@ namespace TH12 {
                 break;
             case 1:
 #ifdef THPRAC_PORTABLE
-                mDiffculty = difficulty;
+                mDiffculty = std::clamp(difficulty, 0, 3);
 #else
                 mDiffculty = *((int32_t*)0x4aebd0);
 #endif
@@ -328,9 +346,9 @@ namespace TH12 {
 
             PracticeMenu();
         }
-        const th_glossary_t* SpellPhase()
+        const th_glossary_t* SpellPhase() { return PhaseNames(CalcSection()); }
+        static const th_glossary_t* PhaseNames(int section)
         {
-            auto section = CalcSection();
             if (section == TH12_ST6_BOSS8)
                 return TH12_SPELL_PHASE4_LOCK;
             else if(section == TH12_ST6_BOSS10) {
@@ -462,7 +480,7 @@ namespace TH12 {
                 break;
             }
         }
-        bool SectionHasDlg(int32_t section)
+        static bool SectionHasDlg(int32_t section)
         {
             switch (section) {
             case TH12_ST1_BOSS1:
@@ -699,6 +717,24 @@ namespace TH12 {
             }
         }
         Gui::GuiHotKeyChord mMenu { "ModMenuToggle", "BACKSPACE", Gui::GetBackspaceMenuChord() };
+#ifdef THPRAC_PORTABLE
+        Gui::GuiHotKey mMuteki { TH_MUTEKI, "F1", VK_F1 };
+
+
+        Gui::GuiHotKey mInfBombs { TH_INFBOMBS, "F3", VK_F3 };
+
+        Gui::GuiHotKey mInfPower { TH_INFPOWER, "F4", VK_F4 };
+
+        Gui::GuiHotKey mAutoBomb { TH_AUTOBOMB, "F6", VK_F6 };
+
+    public:
+        Gui::GuiHotKey mInfLives { TH_INFLIVES2, "F2", VK_F2,};
+        Gui::GuiHotKey mTimeLock { TH_TIMELOCK, "F5", VK_F5 };
+        Gui::GuiHotKey mElBgm { TH_EL_BGM, "F7", VK_F7 };
+        Gui::GuiHotKey mInGameInfo { THPRAC_INGAMEINFO, "F8", VK_F8 };
+
+        Gui::GuiHotKey mEnemyMuteki { TH_ENEMY_MUTEKI, "U", 'U' };
+#else
         HOTKEY_DEFINE(mMuteki, TH_MUTEKI, "F1", VK_F1)
         PATCH_HK(0x43837F, "01"),
         PATCH_HK(0x436d2f, "eb"),
@@ -735,6 +771,7 @@ namespace TH12 {
         PATCH_HK(0x412084, "9090"),
         PATCH_HK(0x412088, "9090")
         HOTKEY_ENDDEF();
+#endif
     };
 
     class TH12InGameInfo : public Gui::GameGuiWnd {
@@ -794,8 +831,13 @@ namespace TH12 {
 
         virtual void OnContentUpdate() override
         {
+#ifdef THPRAC_PORTABLE
+            int32_t cur_player_type = th12::character * 2 + th12::shot;
+            int32_t diff = th12::difficulty;
+#else
             int32_t cur_player_type = (*(DWORD*)(0x004B0C90)) * 2 + (*(DWORD*)(0x4B0C94));
             int32_t diff = *((int32_t*)0x4B0CA8);
+#endif
             auto diff_pl = std::format("{} ({})", S(IGI_DIFF[diff]), S(IGI_PL_12[cur_player_type]));
             auto diff_pl_sz = ImGui::CalcTextSize(diff_pl.c_str());
 
@@ -859,11 +901,16 @@ namespace TH12 {
 
         virtual void OnPreUpdate() override
         {
+#ifdef THPRAC_PORTABLE
+            if (gameVisible) GameUpdateInner(12);
+            if (*THOverlay::singleton().mInGameInfo && gameVisible) {
+#else
             if (*(DWORD*)(0x004B4514)) {
                 GameUpdateInner(12);
             } else {
             }
             if (*(THOverlay::singleton().mInGameInfo) && player) {
+#endif
                 SetPosRel(425.0f / 640.0f, 338.0f / 480.0f);
                 SetSizeRel(210.0f / 640.0f, 0.0f);
                 Open();
@@ -876,6 +923,9 @@ namespace TH12 {
     };
 
     
+#ifdef THPRAC_PORTABLE
+    float g_bossMoveDownRange = BOSS_MOVE_DOWN_RANGE_INIT;
+#else
     EHOOK_ST(th12_all_clear_bonus_1, 0x420a9b, 7, {
         pCtx->Eip = 0x420acd;
     });
@@ -985,11 +1035,24 @@ namespace TH12 {
         });
 
 
+#endif
     class THAdvOptWnd : public Gui::PPGuiWnd {
         SINGLETON(THAdvOptWnd)    
     public:
         bool forceBossMoveDown = false;
     private:
+#ifdef THPRAC_PORTABLE
+        void FpsInit()
+        {
+            mOptCtx.fps_status = 2;
+            mOptCtx.fps_replay_slow = 15;
+            mOptCtx.fps_replay_fast = 480;
+        }
+        void FpsSet()
+        {
+            mOptCtx.fps_dbl = 1.0 / mOptCtx.fps;
+        }
+#else
         void MasterDisableInit()
         {
             th12_master_disable2.Setup();
@@ -1044,6 +1107,7 @@ namespace TH12 {
             th12_all_clear_bonus_3.Toggle(mOptCtx.all_clear_bonus);
         }
 
+#endif
         THAdvOptWnd() noexcept
         {
             SetWndFlag(ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove);
@@ -1058,6 +1122,18 @@ namespace TH12 {
 
             OnLocaleChange();
             FpsInit();
+#ifdef THPRAC_PORTABLE
+        }
+
+    public:
+        void FpsUpd()
+        {
+#ifdef THPRAC_PORTABLE
+            FPSHelper(mOptCtx, THGuiRep::singleton().mRepStatus, true, false,
+                [](int32_t fps) { Sdl::interval = 1.0 / std::max(1, fps); });
+#endif
+        }
+#else
             GameplayInit();
             MasterDisableInit();
             th12_st6sp1_arg.Setup();
@@ -1066,7 +1142,8 @@ namespace TH12 {
         }
 
     public:
-        __declspec(noinline) static bool StaticUpdate()
+#endif
+        THPRAC_NOINLINE static bool StaticUpdate()
         {
             auto& advOptWnd = THAdvOptWnd::singleton();
 
@@ -1123,9 +1200,13 @@ namespace TH12 {
                 DisableKeyOpt();
                 KeyHUDOpt();
                 InfLifeOpt();
+#ifdef THPRAC_PORTABLE
+                ImGui::Checkbox(S(TH_BOSS_FORCE_MOVE_DOWN), &forceBossMoveDown);
+#else
                 if (ImGui::Checkbox(S(TH_BOSS_FORCE_MOVE_DOWN), &forceBossMoveDown)) {
                     th12_bossmovedown.Toggle(forceBossMoveDown);
                 }
+#endif
                 ImGui::SameLine();
                 HelpMarker(S(TH_BOSS_FORCE_MOVE_DOWN_DESC));
                 ImGui::SetNextItemWidth(180.0f);
@@ -1133,21 +1214,33 @@ namespace TH12 {
                     g_bossMoveDownRange = std::clamp(g_bossMoveDownRange, 0.0f, 1.0f);
                 ImGui::Checkbox(S(THPRAC_INGAMEINFO_12_UFO_SUPER_ULTRA_CHROMATIC_INFO_PRO), &g_adv_igi_options.th12_chromatic_ufo);
 
+#ifdef THPRAC_PORTABLE
+                ImGui::Checkbox(S(TH_DISABLE_MASTER), &g_adv_igi_options.disable_master_autoly);
+#else
                 if (ImGui::Checkbox(S(TH_DISABLE_MASTER), &g_adv_igi_options.disable_master_autoly)) {
                     th12_master_disable2.Toggle(g_adv_igi_options.disable_master_autoly);
                 }
+#endif
                 ImGui::SameLine();
                 HelpMarker(S(TH_DISABLE_MASTER_DESC));
                 ImGui::Checkbox(S(TH_ENABLE_LOCK_TIMER), &g_adv_igi_options.enable_lock_timer_autoly);
 
+#ifdef THPRAC_PORTABLE
+                ImGui::Checkbox("show laser hitbox(only practice mode)", &g_show_bullet_hitbox);
+#else
                 if (ImGui::Checkbox("show laser hitbox(only practice mode)", &g_show_bullet_hitbox))
                 {
                     th12_laser_hit_test.Toggle(g_show_bullet_hitbox);
                 }
+#endif
 
+#ifdef THPRAC_PORTABLE
+                ImGui::Checkbox(S(TH12_SHOW_ST6SP1_VALUE), &g_st6sp1_testargs);
+#else
                 if (ImGui::Checkbox(S(TH12_SHOW_ST6SP1_VALUE), &g_st6sp1_testargs)) {
                     th12_st6sp1_arg.Toggle(g_st6sp1_testargs);
                 }
+#endif
                 if (g_st6sp1_testargs)
                 {
                     ImGui::Text("%3.2f %3.2f %3.2f %3.2f", 
@@ -1161,8 +1254,12 @@ namespace TH12 {
                     }
                 }
 
+#ifdef THPRAC_PORTABLE
+                GameplayOpt(mOptCtx);
+#else
                 if (GameplayOpt(mOptCtx))
                     GameplaySet();
+#endif
                 EndOptGroup();
             }
             SSS::SSS_UI(12);
@@ -2058,6 +2155,7 @@ namespace TH12 {
         ReplaySaveParam(mb_to_utf16(repName, 932).c_str(), thPracParam.GetJson());
     }
 #endif
+#ifndef THPRAC_PORTABLE
     __declspec(noinline) void TH12AddVentra(int ventra)
     {
         int32_t item_struct = GetMemAddr(0x4b44f0, 0x171254);
@@ -2078,6 +2176,7 @@ namespace TH12 {
 
 
 
+#endif
     static void RenderLockTimer(ImDrawList* p)
     {
         if (g_lock_timer_flag) {
@@ -2093,6 +2192,7 @@ namespace TH12 {
         }
     }
 
+#ifndef THPRAC_PORTABLE
     HOOKSET_DEFINE(THMainHook)
     EHOOK_DY(th12_inf_lives, 0x4381E7,6,{
         if ((*(THOverlay::singleton().mInfLives))) {
@@ -2432,4 +2532,823 @@ void TH12Init()
         InitHook(12,(void*)((DWORD)GetModuleHandleA("vpatch_th12.dll") + 0x54ce));
     }
 }
+#else
+
+    // DS12 uses semantic fields. The native 0x74-byte structure contains
+    // process-dependent data and cannot be copied into the portable player.
+    namespace damage {
+    using namespace th12;
+
+// Semantic replacement for TH12's native reimuADmgSrcs[5], not a native struct
+// blob. Word positions are explicit and independent of C++ padding/layout.
+constexpr uint32_t Magic=0x32315344u; // ASCII DS12 in little endian.
+constexpr int Version=1, HeaderWords=6, SourceWords=18, Capacity=128;
+enum class EntryResult:int {Invalid=-1,NotApplicable=0,Recorded=1,Restored=2,
+  PreservedTransition=3,Unavailable=4};
+
+
+namespace {
+struct SavedStage {bool present=false;pw::Manager state;std::vector<int32_t> words;};
+struct Owner {
+  bool bound=false,replay=false,practice=false,reimuA=false;
+  int currentStage=0,carryFrom=0,carryTo=0;
+  uint32_t generation=0;
+  pw::Manager carry;
+  std::array<SavedStage,5> stages;
+  EntryResult result=EntryResult::NotApplicable;
+} owner;
+std::string failure,stateBuffer;
+const std::vector<int32_t> empty;
+bool applicable(){return Sdl::enabled&&owner.bound&&owner.reimuA&&!owner.practice;}
+bool hasActive(const pw::Manager& manager){for(const auto& source:manager.sources)if(source.flags&1u)return true;return false;}
+int32_t bits(float value){int32_t result;std::memcpy(&result,&value,4);return result;}
+float floating(int32_t value){float result;std::memcpy(&result,&value,4);return result;}
+bool fail(const char* message){failure=message;return false;}
+
+bool validSource(const pw::DamageSource& s){
+  // These are the semantic pool's defined flags. Imported native 0x74-byte
+  // arrays, pointers and unknown future layouts are deliberately unsupported.
+  if(!s.id||!(s.flags&1u)||(s.flags&~3u)||s.damage<0||s.accumulated<0||s.limit<0||s.cadence<0||
+    s.damage>std::numeric_limits<int>::max()-s.accumulated)return false;
+  for(float value:{s.x,s.y,s.radius,s.growth,s.width,s.height,s.widthGrowth,s.heightGrowth,s.angle,s.remainingTime})
+    if(!std::isfinite(value))return false;
+  // Manager::tick converts its remaining-time float back to int. Keep this
+  // conversion representable for imported replay data without changing values.
+  if(double(s.remainingTime)<double(std::numeric_limits<int>::min())+16384.||
+    double(s.remainingTime)>double(std::numeric_limits<int>::max())-16384.)return false;
+  return true;
+}
+void append(std::vector<int32_t>& words,const pw::DamageSource& s){
+  words.insert(words.end(),{int32_t(s.id),bits(s.x),bits(s.y),bits(s.radius),bits(s.growth),bits(s.width),bits(s.height),
+    bits(s.widthGrowth),bits(s.heightGrowth),bits(s.angle),s.ticks,s.previousTicks,s.damage,s.accumulated,s.limit,s.cadence,
+    int32_t(s.flags),bits(s.remainingTime)});
+}
+pw::DamageSource sourceAt(const int32_t* w){
+  pw::DamageSource s;
+  s.id=uint32_t(w[0]);s.x=floating(w[1]);s.y=floating(w[2]);s.radius=floating(w[3]);s.growth=floating(w[4]);
+  s.width=floating(w[5]);s.height=floating(w[6]);s.widthGrowth=floating(w[7]);s.heightGrowth=floating(w[8]);s.angle=floating(w[9]);
+  s.ticks=w[10];s.previousTicks=w[11];s.damage=w[12];s.accumulated=w[13];s.limit=w[14];s.cadence=w[15];
+  s.flags=uint32_t(w[16]);s.remainingTime=floating(w[17]);return s;
+}
+bool capture(int stage,SavedStage& saved){
+  SavedStage next;next.present=true;next.state.nextId=playerDamageSources.nextId;
+  if(!next.state.nextId)return fail("Damage-source ID generation wrapped; snapshot unavailable");
+  next.words={int32_t(Magic),Version,stage,int32_t(next.state.nextId),0,SourceWords};
+  std::unordered_set<uint32_t> ids;int count=0;
+  for(const auto& s:playerDamageSources.sources)if(s.flags&1u){
+    if(!validSource(s)||s.id>=next.state.nextId||!ids.insert(s.id).second)return fail("Live ReimuA damage-source fields cannot be serialized safely");
+    next.state.sources[size_t(count++)]=s;append(next.words,s);
+  }
+  next.words[4]=count;saved=std::move(next);return true;
+}
+}
+
+void reset(){const auto generation=owner.generation+1;owner={};owner.generation=generation;failure.clear();}
+bool begin(bool isReplay,bool isPractice,int c,int s){
+  reset();
+  if(c<0||c>2||s<0||s>1)return fail("Invalid damage-source run identity");
+  owner.bound=true;owner.replay=isReplay;owner.practice=isPractice;owner.reimuA=c==0&&s==0;return true;
+}
+bool armTransition(int from,int to){
+  owner.carryFrom=owner.carryTo=0;
+  if(!applicable())return true;
+  if(from<1||from>5||to!=from+1||owner.currentStage!=from)return fail("Damage-source carry is not an adjacent live stage transition");
+  owner.carry=playerDamageSources;owner.carryFrom=from;owner.carryTo=to;return true;
+}
+EntryResult onBirth(int stage){
+  failure.clear();owner.result=EntryResult::NotApplicable;
+  if(!applicable())return owner.result;
+  if(stage<1||stage>7){fail("Invalid damage-source birth stage");return owner.result=EntryResult::Invalid;}
+  const bool carry=owner.carryTo==stage&&owner.carryFrom+1==stage&&owner.currentStage==owner.carryFrom;
+  // A real stage transition retains actual source slots. It never substitutes
+  // a saved replay snapshot for already active live sources (native source's
+  // early-return guard). Dead parent Bomb/beam VMs are not resurrected.
+  if(carry&&!hasActive(playerDamageSources))playerDamageSources=owner.carry;
+  owner.carryFrom=owner.carryTo=0;owner.carry={};owner.currentStage=stage;
+  if(stage==1||stage==7)return owner.result;
+  auto& saved=owner.stages[size_t(stage-2)];
+  if(owner.replay){
+    if(hasActive(playerDamageSources))return owner.result=EntryResult::PreservedTransition;
+    if(!saved.present){
+      fail("This replay has no versioned portable ReimuA damage-source snapshot for the selected stage");
+      return owner.result=EntryResult::Unavailable;
+    }
+    // Source TH12 copies only recorded active entries, compacted in order,
+    // after establishing that no existing active sources own a transition.
+    playerDamageSources=saved.state;return owner.result=EntryResult::Restored;
+  }
+  if(!capture(stage,saved))return owner.result=EntryResult::Invalid;
+  return owner.result=EntryResult::Recorded;
+}
+bool load(const int32_t* w,int count){
+  failure.clear();
+  if(!applicable()||!owner.replay)return fail("Damage-source import requires the matching ReimuA replay owner");
+  if(!w||count<HeaderWords||uint32_t(w[0])!=Magic||w[1]!=Version||w[2]<2||w[2]>6||
+    w[4]<0||w[4]>Capacity||w[5]!=SourceWords||count!=HeaderWords+w[4]*SourceWords||!uint32_t(w[3]))
+    return fail("Unknown or malformed portable ReimuA damage-source snapshot");
+  SavedStage next;next.present=true;next.state.nextId=uint32_t(w[3]);std::unordered_set<uint32_t> ids;
+  for(int index=0;index<w[4];++index){
+    const auto s=sourceAt(w+HeaderWords+index*SourceWords);
+    if(!validSource(s)||s.id>=next.state.nextId||!ids.insert(s.id).second)return fail("Invalid portable damage-source fields or duplicate identity");
+    next.state.sources[size_t(index)]=s;
+  }
+  next.words.assign(w,w+count);owner.stages[size_t(w[2]-2)]=std::move(next);return true;
+}
+const std::vector<int32_t>& stageWords(int stage){return stage>=2&&stage<=6&&owner.stages[size_t(stage-2)].present?owner.stages[size_t(stage-2)].words:empty;}
+const std::string& lastError(){return failure;}
+int snapshotSize(){return int(stateBuffer.size());}
+const std::string& snapshot(){
+  std::ostringstream out;out<<"{\"schema\":\"th12-portable-damage-source/1\",\"applicable\":"<<(applicable()?"true":"false")
+    <<",\"replay\":"<<(owner.replay?"true":"false")<<",\"stage\":"<<owner.currentStage<<",\"generation\":"<<owner.generation
+    <<",\"entryResult\":"<<int(owner.result)<<",\"recordedStages\":[";
+  bool comma=false;for(int stage=2;stage<=6;++stage)if(owner.stages[size_t(stage-2)].present){if(comma)out<<',';comma=true;out<<stage;}
+  out<<"],\"nativeBlobImport\":false,\"error\":\"";
+  for(char c:failure){if(c=='\\'||c=='\"')out<<'\\';if(c=='\n')out<<"\\n";else out<<c;}
+  out<<"\"}";stateBuffer=out.str();return stateBuffer;
+}
+}
+
+    using ReplayToolState = std::array<int32_t, 3>;
+    static bool live, playback, modified;
+    static int32_t resolvedInput[2], lastFiltered;
+    static uint32_t generation;
+    static std::string failure, stateBuffer;
+    static ReplayToolState liveTools;
+    static std::vector<std::vector<uint8_t>> pristineFiles;
+
+    static bool fail(const char* message)
+    {
+        failure = message;
+        return false;
+    }
+
+    static bool patchProgram()
+    {
+        using namespace th12;
+        const auto& original = pristineFiles.empty() ? program.files : pristineFiles;
+        if (original.size() < (stageNumber == 7 ? 3u : 2u)) return fail("Incomplete TH12 ECL set");
+        Program next;
+        // Resolve the routine table before editing instructions. Jumps may
+        // deliberately leave unreachable data between executable bodies.
+        for (const auto& bytes : original)
+            if (!next.add(bytes.data(), uint32_t(bytes.size()))) return fail("Invalid TH12 ECL table");
+        if (thPracParam.mode && thPracParam.section) {
+            std::vector<std::span<uint8_t>> files;
+            for (auto& file : next.files) files.emplace_back(file);
+            files[0] = files[1];
+            ECLHelper ecl;
+            ecl.SetBaseAddr(files);
+            THSectionPatch(ecl);
+            if (!ecl.valid) return fail("TH12 patch outside selected stage");
+        }
+        if (pristineFiles.empty()) pristineFiles = original;
+        program = std::move(next);
+        return true;
+    }
+
+    static bool validParameters(const THPracParam& p, int diff = -1)
+    {
+  if (p.mode<0||p.mode>1||p.stage<0||p.stage>6||p.score<0||p.score>9999999990LL||p.score%10||
+      p.life<0||p.life>9||p.life_fragment<0||p.life_fragment>3||p.bomb<0||p.bomb>9||
+      p.bomb_fragment<0||p.bomb_fragment>2||p.power<0||p.power>400||p.value<0||p.value>999990||
+      p.value%10||p.graze<0||p.graze>999999||p.ufo_side<0||p.ufo_side>1||
+      p.ventra_1<0||p.ventra_1>3||p.ventra_2<0||p.ventra_2>3||p.ventra_3<0||p.ventra_3>3)
+    return fail("Practice parameters are outside original TH12 bounds");
+  if ((!p.ventra_1&&(p.ventra_2||p.ventra_3))||(!p.ventra_2&&p.ventra_3))
+    return fail("Ventra slots must be filled from left to right");
+
+        if (!p.mode) return true;
+        if (p.section >= 10000) {
+            const auto& counts = THGuiPrac::mChapterSetup[p.stage];
+            if (p.section / 100 != p.stage + 101 || ! (p.section % 100) ||
+                p.section % 100 > counts[0] + counts[1]) return fail("Invalid chapter");
+        } else if (p.section) {
+            if (unsigned(p.section) >= std::size(th_sections_bgm)) return fail("Unknown section");
+            bool found = false;
+            for (auto& group : th_sections_cba[p.stage])
+                for (auto id : group) found |= p.section == id;
+            if (!found || (diff >= 0 && !th_sections_str[0][std::min(diff, 3)][p.section]))
+                return fail("Section is unavailable");
+        }
+        if (p.dlg && !THGuiPrac::SectionHasDlg(p.section)) return fail("Invalid dialogue");
+        auto phases = THGuiPrac::PhaseNames(p.section);
+        int n = 0;
+        if (phases) while (phases[n]) ++n;
+        return unsigned(p.phase) < unsigned(std::max(n, 1)) || fail("Invalid phase");
+    }
+
+    static bool configure(const int32_t* w, int count)
+    {
+        failure.clear();
+        if (!Sdl::enabled) return fail("THPrac disabled");
+  if (!w||(count!=20 && count!=25)||w[0]!=1||(w[5]!=0&&w[5]!=1)||(w[19]!=0&&w[19]!=1)||w[7]<0)
+    return fail("Invalid TH12 practice ABI version or word count");
+  THPracParam p{};
+  p.mode=w[1];p.stage=w[2];p.section=w[3];p.phase=w[4];p.dlg=w[5]!=0;
+  const uint64_t rawScore=uint64_t(uint32_t(w[6]))|(uint64_t(uint32_t(w[7]))<<32);
+  if (rawScore>9999999990ULL) return fail("Practice score is outside original bounds");
+  p.score=int64_t(rawScore);p.life=w[8];p.life_fragment=w[9];p.bomb=w[10];p.bomb_fragment=w[11];
+  p.power=w[12];p.value=w[13];p.graze=w[14];p.ufo_side=w[15];
+  p.ventra_1=w[16];p.ventra_2=w[17];p.ventra_3=w[18];
+  if (!validParameters(p)) return false;
+
+        if (count == 25) {
+            p.sp_phase = w[20];
+            if (unsigned(p.sp_phase) > 3) return fail("Invalid phase flags");
+            float* angles[] = {&p.phase1, &p.phase2, &p.phase3, &p.phase4};
+            for (int i = 0; i < 4; ++i) {
+                *angles[i] = std::bit_cast<float>(w[21+i]);
+                if (!(std::abs(*angles[i]) <= 3.1415927f)) return fail("Invalid angle");
+            }
+        }
+        thPracParam = std::move(p);
+        live = modified = false;
+        ++generation;
+        return true;
+    }
+
+    static bool prepare(int difficulty)
+    {
+        failure.clear();
+        if (!Sdl::enabled || unsigned(difficulty)>4 || thPracParam.stage + 1 != th12::stageNumber ||
+            (difficulty == 4) != (th12::stageNumber == 7)) return fail("Invalid stage selection");
+        if (!validParameters(thPracParam, difficulty) || !patchProgram()) return false;
+        live = true;
+        return true;
+    }
+
+    static int start(int c, int s, int d, int seed)
+    {
+        using namespace th12;
+        if (unsigned(c)>2 || unsigned(s)>1 || unsigned(seed)>65535 || !prepare(d)) return 0;
+        const auto& config = thPracParam;
+  if (!config.mode) return startFullGame(c,s,d,seed,true);
+  SessionCarry initial;
+  initial.resources=item_system::ResourceState::initial(d);
+  initial.resources.scoreStored=int32_t(config.score/10);
+  initial.resources.lives=config.life;
+  initial.resources.lifeFragments=config.life_fragment?config.life_fragment+1:0;
+  initial.resources.bombs=config.bomb;
+  initial.resources.bombFragments=config.bomb_fragment*2;
+  initial.resources.power=config.power;
+  initial.resources.pointValueStored=config.value*100;
+  initial.graze=config.graze;initial.nativeGlobals[3]=config.graze;
+  initial.seed=uint16_t(seed);initial.displayRandom={0x1234,0};
+  for (int color:{config.ventra_1,config.ventra_2,config.ventra_3}) if (color) initial.inventory.append(color);
+  startGame(c,s,d,seed,nullptr,&initial);
+  setFullGameMode(true);
+  fullGameFlow.replay=playback;
+  spellState.replayWallClock=playback;
+  fullGameFlow.recordHeader=initial;fullGameFlow.recordHeaderReady=true;
+  return 1;
+    }
+
+    static ReplayToolState replayToolState()
+    {
+        if (!Sdl::enabled) return {0, 0, 0x3f000000};
+        auto& m = THOverlay::singleton();
+        auto& a = THAdvOptWnd::singleton();
+        auto& info = g_adv_igi_options;
+        return {
+            int(*m.mMuteki) | (*m.mInfLives << 1) | (*m.mInfBombs << 2) |
+            (*m.mInfPower << 3) | (*m.mTimeLock << 4) | (*m.mAutoBomb << 5) |
+            (*m.mElBgm << 6) | (a.mOptCtx.all_clear_bonus << 7) | (*m.mEnemyMuteki << 8),
+            int(info.map_inf_life_to_no_continue) | (a.forceBossMoveDown << 1) |
+                (info.th12_chromatic_ufo << 2), std::bit_cast<int32_t>(g_bossMoveDownRange)
+        };
+    }
+
+    static void restoreTools(ReplayToolState state)
+    {
+        if (!Sdl::enabled) return;
+        auto& m = THOverlay::singleton();
+        auto& a = THAdvOptWnd::singleton();
+        const auto mask = state[0];
+        m.mMuteki.Toggle(mask & 1);
+        m.mInfLives.Toggle(mask & 2);
+        m.mInfBombs.Toggle(mask & 4);
+        m.mInfPower.Toggle(mask & 8);
+        m.mTimeLock.Toggle(mask & 16);
+        m.mAutoBomb.Toggle(mask & 32);
+        m.mElBgm.Toggle(mask & 64);
+        a.mOptCtx.all_clear_bonus = mask & 128;
+        m.mEnemyMuteki.Toggle(mask & 256);
+        g_adv_igi_options.map_inf_life_to_no_continue = state[1] & 1;
+        a.forceBossMoveDown = state[1] & 2;
+        g_adv_igi_options.th12_chromatic_ufo = state[1] & 4;
+        const auto range = std::bit_cast<float>(state[2]);
+        if (range >= 0 && range <= 1) g_bossMoveDownRange = range;
+    }
+
+    static void setReplay(bool on)
+    {
+        if (on == playback) return;
+        if (on) {
+            liveTools = replayToolState();
+            restoreTools({0, 0, 0x3f000000});
+        } else restoreTools(liveTools);
+        playback = on;
+    }
+
+    static void resetTracker()
+    {
+        auto& i = TH12InGameInfo::singleton();
+        i.mMissCount = i.mBombCount = 0;
+        i.mRUFOCount = i.mGUFOCount = i.mBUFOCount = i.mCUFOCount = 0;
+        i.mRVentraCount_Get = i.mGVentraCount_Get = i.mBVentraCount_Get = 0;
+        i.mRVentraCount_Drop = i.mGVentraCount_Drop = i.mBVentraCount_Drop = i.mCVentraCount_Drop = 0;
+    }
+
+    static void stageSelected()
+    {
+        live = false;
+        failure.clear();
+        pristineFiles.clear();
+        g_lock_timer = 0;
+        g_lock_timer_flag = false;
+        ++generation;
+    }
+
+    static bool assisted() { return modified || (Sdl::enabled && live && thPracParam.mode); }
+
+    static const std::string& snapshot()
+    {
+        auto& config = thPracParam;
+        auto profileEnabled = Sdl::enabled;
+        auto toolFlags = replayToolState()[0];
+        auto& speed = THAdvOptWnd::singleton().mOptCtx;
+        auto& tracker = TH12InGameInfo::singleton();
+        const int collected[]{tracker.mRVentraCount_Get, tracker.mGVentraCount_Get, tracker.mBVentraCount_Get};
+        const int dropped[]{tracker.mRVentraCount_Drop, tracker.mGVentraCount_Drop, tracker.mBVentraCount_Drop, tracker.mCVentraCount_Drop};
+        const int summoned[]{tracker.mRUFOCount, tracker.mGUFOCount, tracker.mBUFOCount, tracker.mCUFOCount};
+  std::ostringstream out;
+  out<<"{\"enabled\":"<<(profileEnabled?"true":"false")<<",\"active\":"<<(live?"true":"false")
+     <<",\"replay\":"<<(playback?"true":"false")<<",\"assisted\":"<<(assisted()?"true":"false")
+     <<",\"generation\":"<<generation<<",\"tools\":"<<toolFlags<<",\"params\":{\"mode\":"<<config.mode
+     <<",\"stage\":"<<config.stage<<",\"section\":"<<config.section<<",\"phase\":"<<config.phase
+     <<",\"dlg\":"<<(config.dlg?"true":"false")<<",\"score\":"<<config.score<<",\"life\":"<<config.life
+     <<",\"life_fragment\":"<<config.life_fragment<<",\"bomb\":"<<config.bomb<<",\"bomb_fragment\":"<<config.bomb_fragment
+     <<",\"power\":"<<config.power<<",\"value\":"<<config.value<<",\"graze\":"<<config.graze
+     <<",\"ufo_side\":"<<config.ufo_side<<",\"ventra_1\":"<<config.ventra_1<<",\"ventra_2\":"<<config.ventra_2
+     <<",\"ventra_3\":"<<config.ventra_3<<"},\"speed\":{";
+  out<<"\"fps\":"<<speed.fps<<",\"slow\":"<<speed.fps_replay_slow<<",\"fast\":"<<speed.fps_replay_fast
+     <<",\"debug\":"<<(speed.fps_debug_acc?"true":"false");
+  out<<"},\"tracker\":{\"misses\":"<<tracker.mMissCount<<",\"bombs\":"<<tracker.mBombCount<<",\"collected\":[";
+  for(size_t i=0;i<3;++i){if(i)out<<',';out<<collected[i];}out<<"],\"dropped\":[";
+  for(size_t i=0;i<4;++i){if(i)out<<',';out<<dropped[i];}out<<"],\"summoned\":[";
+  for(size_t i=0;i<4;++i){if(i)out<<',';out<<summoned[i];}
+  out<<"]},\"error\":\"";
+  for(char value:failure){if(value=='\\'||value=='\"')out<<'\\';if(value=='\n')out<<"\\n";else out<<value;}
+  out<<"\"}";stateBuffer=out.str();return stateBuffer;
+}
+
+    MOD_HOOK(th12::selectStage, HEAD)
+    void th12_select() { stageSelected(); }
+
+    MOD_HOOK(th12::startGame, BEFORE_CALL, &th12::spawn)
+    void th12_patch_main(int c, int s, int d, int seed, const int* replayInitial, const th12::SessionCarry* carry)
+    {
+        if (!carry || live || th12::stageNumber == 1 || th12::stageNumber == 7) resetTracker();
+        if (live && thPracParam.mode) {
+            th12::bossMusic = THBGMTest();
+            th12::itemManager.tokenSideCounter = thPracParam.ufo_side;
+        }
+        damage::onBirth(th12::stageNumber);
+        lastFiltered = 0;
+    }
+
+    MOD_HOOK(th12::startNextStage, CANCEL_WITH)
+    std::optional<int> th12_transition()
+    {
+        auto& flow = th12::fullGameFlow;
+        if (flow.status == th12::FullGameStatus::NextStage && !flow.replay &&
+            flow.nextStage == th12::stageNumber && !damage::armTransition(flow.stage, th12::stageNumber))
+            return 0;
+        return {};
+    }
+
+    MOD_HOOK(th12::tickGameplay, BEFORE_CALL, &th12::tickPlayer)
+    void th12_input(int& held, int& pressed)
+    {
+        if (!playback) {
+            bool keys[256]{};
+            constexpr int bits[]{1,2,8,16,32,64,128,256,512,0x80000,0x200000};
+            constexpr int codes[]{'Z','X',160,38,40,37,39,27,162,13,'R'};
+            for (size_t i=0;i<std::size(bits);++i) keys[codes[i]] = held & bits[i];
+            GetKeyboardState_Changed(keys);
+            for (size_t i=0;i<std::size(bits);++i)
+                if (keys[codes[i]]) held |= bits[i]; else held &= ~bits[i];
+            if (keys[161]) held |= 8;
+            pressed = (pressed & held) | (held & ~lastFiltered);
+            lastFiltered = held;
+            if (*THOverlay::singleton().mAutoBomb && th12::playerState == 4 &&
+                th12::playerStateTicks < 8 && th12::bombs) {
+                held |= 2;
+                pressed |= 2;
+            }
+            if ((replayToolState()[0] & 447) || g_input_opt.disable_xkey || g_input_opt.disable_zkey ||
+                g_input_opt.disable_shiftkey || g_input_opt.force_shiftkey || g_fast_re_opt.enable_fast_retry)
+                modified = true;
+        }
+        resolvedInput[0] = held;
+        resolvedInput[1] = pressed;
+        if (g_adv_igi_options.show_keyboard_monitor) RecordKey(12, held);
+        g_th12_laser_hit_draw_vec.clear();
+    }
+
+    MOD_HOOK(th12::beginPlayerDeath, CANCEL_IF)
+    bool th12_muteki() { return *THOverlay::singleton().mMuteki; }
+
+    MOD_HOOK(th12::tickPlayer, GUARD_DECREMENT, &th12::item_system::ResourceState::bombs)
+    bool th12_bomb_dec()
+    {
+        ++TH12InGameInfo::singleton().mBombCount;
+        return !*THOverlay::singleton().mInfBombs;
+    }
+
+    MOD_HOOK(th12::tickPlayer, GUARD_DECREMENT, &th12::item_system::ResourceState::lives)
+    bool th12_life_dec()
+    {
+        ++TH12InGameInfo::singleton().mMissCount;
+        return !*THOverlay::singleton().mInfLives || (g_adv_igi_options.map_inf_life_to_no_continue && th12::lives > 0);
+    }
+
+    MOD_HOOK(th12::item_system::deathPowerDrops, GUARD_STORE, &th12::item_system::ResourceState::power)
+    bool th12_inf_power() { return !*THOverlay::singleton().mInfPower; }
+
+    MOD_HOOK(th12::finishEnemyUpdate, MODIFY_VARIABLE, "vulnerable", 1)
+    bool th12_enemy_muteki(bool vulnerable) { return vulnerable && !*THOverlay::singleton().mEnemyMuteki; }
+
+    MOD_HOOK(th12::finishEnemyUpdate, GUARD_STORE, &th12::Enemy::phaseAge)
+    bool th12_lock_timer5()
+    {
+        g_lock_timer_flag = true;
+        return !*THOverlay::singleton().mTimeLock || th12::gameSpeed != 1;
+    }
+
+    MOD_HOOK(th12::tickSpell, MODIFY_ARG, &th12::spell_system::State::tick, 5)
+    bool th12_spell_bonus(bool lock) { return lock || *THOverlay::singleton().mTimeLock; }
+
+    MOD_HOOK(th12::awardStageClear, REDIRECT_CALL, &th12::fullGamePractice, 1)
+    bool th12_all_clear_bonus()
+    {
+        return !THAdvOptWnd::singleton().mOptCtx.all_clear_bonus && th12::fullGamePractice();
+    }
+
+    MOD_HOOK(th12::command, AFTER_STORE, &th12::Enemy::clampHeight)
+    void th12_bossmovedown(th12::Enemy& e, th12::Context& c, int op)
+    {
+        if (!THAdvOptWnd::singleton().forceBossMoveDown) return;
+        float y_max = e.clampY + e.clampHeight * 0.5f;
+        float y_min2 = y_max - e.clampHeight * (1.0f - g_bossMoveDownRange);
+        e.clampY = (y_max + y_min2) * 0.5f;
+        e.clampHeight = y_max - y_min2;
+        modified = true;
+    }
+
+    MOD_HOOK(th12::command, CASE, 412)
+    void th12_lock_timer4() { g_lock_timer = 0; }
+    MOD_HOOK(th12::command, CASE, 414)
+    void th12_lock_timer3() { g_lock_timer = 0; }
+    MOD_HOOK(th12::command, AFTER_CALL, &th12::restoreSpellHistory)
+    void th12_lock_timer1() { g_lock_timer = 0; }
+
+    MOD_HOOK(th12::command, HEAD)
+    void th12_st6sp1_arg(th12::Enemy& e, th12::Context& c, int op)
+    {
+        if (op == 423) g_lock_timer = 0;
+        if (!g_st6sp1_testargs || th12::stageNumber != 6 || th12::program.files.size() < 2) return;
+        const auto& file = th12::program.files[1];
+        constexpr size_t positions[]{0xA958,0xADE0,0xA018,0xA4D0};
+        for (size_t i = 0; i < 4; ++i)
+            if (file.size() >= positions[i] + 20 && c.pc == file.data() + positions[i])
+                std::memcpy(&g_st6sp1_args[i], c.pc + 16, 4);
+    }
+
+    MOD_HOOK(th12::ufo_system::Manager::tick, AFTER_STORE, &th12::ufo_system::TickResult::spawned)
+    void th12_ufo_spawn()
+    {
+        auto& info = TH12InGameInfo::singleton();
+        switch (th12::ufoManager.kind) {
+        case 1: ++info.mRUFOCount; break;
+        case 2: ++info.mBUFOCount; break;
+        case 3: ++info.mGUFOCount; break;
+        case -1: ++info.mCUFOCount; break;
+        }
+    }
+
+    MOD_HOOK_SIG(th12::ufo_system::Manager::collectToken,
+        th12::ufo_system::RewardPlan (th12::ufo_system::Manager::*)(const th12::ufo_system::TokenPickup&, th12::item_system::ResourceState&), HEAD)
+    void th12_ufo_item(th12::ufo_system::Manager& self, const th12::ufo_system::TokenPickup& pickup, th12::item_system::ResourceState& resources)
+    {
+        auto& info = TH12InGameInfo::singleton();
+        switch (pickup.color) {
+        case 0: ++info.mRVentraCount_Get; break;
+        case 1: ++info.mBVentraCount_Get; break;
+        case 2: ++info.mGVentraCount_Get; break;
+        }
+    }
+
+    MOD_HOOK_SIG(th12::item_system::Manager::spawn,
+        th12::item_system::Entity* (th12::item_system::Manager::*)(const th12::item_system::SpawnRequest&),
+        AFTER_STORE, &th12::item_system::Entity::multiplier)
+    void th12_ufo_item2(th12::item_system::Manager& self, const th12::item_system::SpawnRequest& r)
+    {
+        auto& info = TH12InGameInfo::singleton();
+        switch (r.type) {
+        case 10: ++info.mRVentraCount_Drop; break;
+        case 11: ++info.mBVentraCount_Drop; break;
+        case 12: ++info.mGVentraCount_Drop; break;
+        case 13: case 14: case 15: ++info.mCVentraCount_Drop; break;
+        }
+    }
+
+    MOD_HOOK(th12::checkLaserLine, HEAD)
+    void th12_laser_hit_test(const th12::laser::Vec3& p, float angle, float halfWidth, float length)
+    {
+        if (!g_show_bullet_hitbox || (!th12::fullGamePractice() && !playback)) return;
+        const float a = angle, w = halfWidth;
+        const auto point = [&](float along, float side) {
+            return ImVec2{(p.x + 224 + along*std::cos(a) - side*std::sin(a))*2,
+                          (p.y + 16 + along*std::sin(a) + side*std::cos(a))*2};
+        };
+        g_th12_laser_hit_draw_vec.push_back({point(0,-w), point(0,w), point(length,w), point(length,-w)});
+    }
+
+    extern "C" {
+    const int32_t* th12_practice_input() { return resolvedInput; }
+    void th12_practice_reset(int clear)
+    {
+        setReplay(false);
+        thPracParam.Reset();
+        modified = false;
+        stageSelected();
+        damage::reset();
+        lastFiltered = 0;
+        if (!Sdl::enabled) return;
+        resetTracker();
+        if (clear) {
+            restoreTools({0,1,0x3f000000});
+            THAdvOptWnd::singleton().mOptCtx = {};
+            THAdvOptWnd::singleton().FpsInit();
+            THOverlay::singleton().mInGameInfo.Toggle(false);
+            THOverlay::singleton().Close();
+            THAdvOptWnd::singleton().Close();
+            THGuiPrac::singleton().Close();
+            g_input_opt = {};
+            g_fast_re_opt = {};
+        }
+    }
+    void th12_practice_enabled(int on)
+    {
+        if (!on && Sdl::enabled) th12_practice_reset(1);
+        Sdl::enabled = on != 0;
+    }
+    int th12_practice_configure(const int32_t* words, int count)
+    {
+        if (!configure(words, count)) return 0;
+        setReplay(words[19]);
+        return 1;
+    }
+    int th12_practice_start(int c,int s,int d,int seed) { return start(c,s,d,seed); }
+    int th12_practice_prepare_replay(int d)
+    {
+        if (!prepare(d)) return 0;
+        setReplay(true);
+        return 1;
+    }
+    void th12_practice_replay(int on) { setReplay(on); }
+    void th12_practice_tools(int flags)
+    {
+        if (!Sdl::enabled || playback) return;
+        auto state = replayToolState();
+        state[0] = flags & 511;
+        if (flags & 447) modified = true;
+        restoreTools(state);
+    }
+    void th12_practice_speed(int fps,int slow,int fast,int debug)
+    {
+        if (!Sdl::enabled) return;
+        auto& speed = THAdvOptWnd::singleton().mOptCtx;
+        speed.fps = std::clamp(fps,60,6000);
+        speed.fps_replay_slow = std::clamp(slow,1,60);
+        speed.fps_replay_fast = std::clamp(fast/60,1,21)*60;
+        speed.fps_debug_acc = !!debug;
+    }
+    int th12_practice_custom_speed()
+    {
+        if (!Sdl::enabled) return 0;
+        auto& speed = THAdvOptWnd::singleton().mOptCtx;
+        return speed.fps != 60 || speed.fps_replay_slow != 15 ||
+               speed.fps_replay_fast != 60 || speed.fps_debug_acc;
+    }
+    double th12_practice_interval(int replay,int fast,int slow,int debug)
+    {
+        if (!Sdl::enabled) return 1./60;
+        auto& speed = THAdvOptWnd::singleton().mOptCtx;
+        if (debug && speed.fps_debug_acc) return 1./9999;
+        if (replay && fast) return 1./(speed.fps_replay_fast > 1200 ? 9999 : speed.fps_replay_fast);
+        if (replay && slow) return 1./speed.fps_replay_slow;
+        return 1./speed.fps;
+    }
+    const char* th12_practice_state() { return snapshot().c_str(); }
+    int th12_practice_state_size() { return int(stateBuffer.size()); }
+    int th12_practice_boss_music() { return live && THBGMTest(); }
+    int th12_practice_everlasting_bgm()
+    {
+        return Sdl::enabled && live && thPracParam.mode && thPracParam.section && *THOverlay::singleton().mElBgm;
+    }
+    int th12_practice_assisted() { return assisted(); }
+    const char* th12_practice_error(int ds) { return ds ? damage::lastError().c_str() : failure.c_str(); }
+    void th12_practice_restore_tools(const int32_t* words)
+    {
+        if (playback && words) {
+            restoreTools({words[0], words[1], words[2]});
+        }
+    }
+    void th12_practice_record_tools(int32_t* words)
+    {
+        auto values = replayToolState();
+        std::copy(values.begin(), values.end(), words);
+    }
+    int th12_practice_damage_begin(int replay,int practice,int c,int shot) { return damage::begin(replay!=0,practice!=0,c,shot)?1:0; }
+    void th12_practice_damage_reset() { damage::reset(); }
+    int th12_practice_damage_transition(int from,int to) { return damage::armTransition(from,to)?1:0; }
+    int th12_practice_damage_load(const int32_t* words,int count) { return damage::load(words,count)?1:0; }
+    const int32_t* th12_practice_damage_stage(int stage) { return damage::stageWords(stage).data(); }
+    int th12_practice_damage_stage_words(int stage) { return int(damage::stageWords(stage).size()); }
+    const char* th12_practice_damage_state() { return damage::snapshot().c_str(); }
+    int th12_practice_damage_state_size() { return damage::snapshotSize(); }
+
+    int th12_practice_ui_behavior()
+    {
+        return Sdl::enabled ? int(g_adv_igi_options.disable_master_autoly) |
+            (g_fast_re_opt.enable_fast_retry << 1) : 0;
+    }
+    }
+
+    bool THGuiCreate(int language)
+    {
+        if (!g_gameGuiContext) {
+            InitHook(12);
+            if (!GameGuiInit(Gui::INGAGME_INPUT_GEN2, reinterpret_cast<intptr_t>(&pressedKeys),
+                             reinterpret_cast<intptr_t>(&repeatedKeys))) {
+                ImGui::DestroyContext(g_gameGuiContext);
+                g_gameGuiContext = nullptr;
+                return false;
+            }
+        }
+        Gui::LocaleSet(static_cast<Gui::locale_t>(language));
+        Gui::MenuChordInitArrays();
+        THGuiPrac::singleton();
+        THGuiRep::singleton();
+        THOverlay::singleton();
+        TH12InGameInfo::singleton();
+        THAdvOptWnd::singleton();
+        return true;
+    }
+
+    int THGuiWindows()
+    {
+        return int(THOverlay::singleton().IsOpen()) | (THAdvOptWnd::singleton().IsOpen() << 1)
+            | (*THOverlay::singleton().mInGameInfo << 2);
+    }
+
+    void THGuiRead(int32_t* words)
+    {
+        const auto& p = thPracParam;
+        const int32_t data[]{1,p.mode,p.stage,p.section,p.phase,int(p.dlg),int32_t(uint64_t(p.score)),
+            int32_t(uint64_t(p.score)>>32),p.life,p.life_fragment,p.bomb,p.bomb_fragment,p.power,p.value,
+            p.graze,p.ufo_side,p.ventra_1,p.ventra_2,p.ventra_3,0,p.sp_phase,std::bit_cast<int32_t>(p.phase1),
+            std::bit_cast<int32_t>(p.phase2),std::bit_cast<int32_t>(p.phase3),std::bit_cast<int32_t>(p.phase4)};
+        std::copy(std::begin(data),std::end(data),words);
+    }
+
+    void THGuiRestore(int32_t* words, int count)
+    {
+        if (!words || (count != 20 && count != 25)) return;
+        constexpr int limits[]{9,3,9,2,400,999990,999999,1,3,3,3};
+        for (int i=0;i<int(std::size(limits));++i) words[i+8]=std::clamp(words[i+8],0,limits[i]);
+        words[13] -= words[13] % 10;
+        auto saved = thPracParam;
+        if (configure(words, count)) {
+            auto& ui = THGuiPrac::singleton();
+            auto& p = thPracParam;
+            *ui.mMode = p.mode;
+            *ui.mStage = p.stage;
+            *ui.mWarp = *ui.mSection = *ui.mChapter = 0;
+            if (p.section >= 10000) {
+                *ui.mWarp = 1;
+                *ui.mChapter = p.section % 100;
+            } else if (p.section) {
+                for (int i = 0; i < 2; ++i) {
+                    auto& group = th_sections_cba[p.stage][i];
+                    for (size_t j = 0; j < std::size(group); ++j)
+                        if (group[j] == p.section) { *ui.mWarp = i + 2; *ui.mSection = int(j); }
+                }
+            }
+            *ui.mPhase = p.phase;
+            *ui.mDlg = p.dlg;
+            *ui.mScore = p.score;
+            *ui.mLife = p.life;
+            *ui.mLifeFragment = p.life_fragment;
+            *ui.mBomb = p.bomb;
+            *ui.mBombFragment = p.bomb_fragment;
+            *ui.mPower = p.power;
+            *ui.mValue = p.value;
+            *ui.mGraze = p.graze;
+            *ui.mUfoSide = p.ufo_side;
+            *ui.mVentra1 = p.ventra_1;
+            *ui.mVentra2 = p.ventra_2;
+            *ui.mVentra3 = p.ventra_3;
+            *ui.mSpPhaseA = p.sp_phase & 1;
+            *ui.mSpPhaseB = p.sp_phase & 2;
+            *ui.mSpPhase1 = p.phase1;
+            *ui.mSpPhase2 = p.phase2;
+            *ui.mSpPhase3 = p.phase3;
+            *ui.mSpPhase4 = p.phase4;
+        }
+        thPracParam = std::move(saved);
+    }
+
+    void THGuiScene(int scene, int difficulty, int locale)
+    {
+        gameVisible = scene == 2 || scene == 3;
+        Gui::LocaleSet(static_cast<Gui::locale_t>(locale));
+        auto& ui = THGuiPrac::singleton();
+        if ((scene == 1) != ui.IsOpen()) ui.State(scene == 1 ? 1 : 4, difficulty);
+    }
+
+    int THGuiUpdate(int scene, int difficulty, bool ready, int pressed, int repeated, bool retry)
+    {
+        pressedKeys = pressed;
+        repeatedKeys = repeated;
+        auto& ui = THGuiPrac::singleton();
+        auto& adv = THAdvOptWnd::singleton();
+        THGuiRep::singleton().mRepStatus = playback;
+        int action = 0;
+        if (!adv.IsOpen() && !ImGui::IsAnyItemActive()) {
+            if (scene == 1 && ready) {
+                if (pressed & 258) { ui.State(4, difficulty); action = 2; }
+                else if (pressed & 1) { ui.State(3, difficulty); action = 1; }
+            } else if (scene == 2 && !playback && retry && g_fast_re_opt.enable_fast_retry) action = 3;
+        }
+        const auto restore = replayToolState();
+        GameGuiBegin(IMPL_DRAW_DATA, !adv.IsOpen());
+        ui.Update();
+        namespace mobile = eagler::thprac::mobile;
+        mobile::poll();
+        if (!mobile::enabled) {
+            THOverlay::singleton().Update();
+            TH12InGameInfo::singleton().Update();
+        } else if (mobile::visible) {
+            const auto panel = [](mobile::Panel id, const char* title, ImVec2 pos, ImVec2 size, auto body) {
+                ImGui::SetNextWindowPos(pos, ImGuiCond_Always);
+                ImGui::SetNextWindowSize(size, ImGuiCond_Always);
+                if (mobile::begin(id, title, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize,
+                                  Gui::LocaleGet())) body();
+                ImGui::End();
+            };
+            panel(mobile::Cheats,"Mod Menu###th12-thprac-overlay",{8,8},{370,440},
+                [] { THOverlay::singleton().OnContentUpdate(); });
+            panel(mobile::Advanced,"Advanced Options###th12-thprac-advanced",{404,8},{820,880},
+                [&] { adv.ContentUpdate(); });
+            if (gameVisible) panel(mobile::Information,"Tracker###th12-thprac-tracker",{850,630},{420,310},
+                [] { TH12InGameInfo::singleton().OnContentUpdate(); });
+        }
+        adv.FpsUpd();
+        auto p = ImGui::GetOverlayDrawList();
+        // in case boss movedown do not disabled when playing normal games
+        {
+            if (THAdvOptWnd::singleton().forceBossMoveDown) {
+                auto sz = ImGui::CalcTextSize(S(TH_BOSS_FORCE_MOVE_DOWN));
+                p->AddRectFilled({ 120.0f, 0.0f }, { sz.x + 120.0f, sz.y }, 0xFFCCCCCC);
+                p->AddText({ 120.0f, 0.0f }, 0xFFFF0000, S(TH_BOSS_FORCE_MOVE_DOWN));
+            }
+        }
+
+        if (gameVisible) SSS::SSS_Update(12, { th12::px / 128.f, th12::py / 128.f });
+        if (g_adv_igi_options.show_keyboard_monitor && gameVisible) {
+            g_adv_igi_options.keyboard_style.size = { 40.0f, 40.0f };
+            KeysHUD(12, { 1280.0f, 0.0f }, { 835.0f, 0.0f }, g_adv_igi_options.keyboard_style);
+        }
+        if (gameVisible && g_show_bullet_hitbox) {
+            p->PushClipRect({64,32},{832,928});
+            for (auto& i : g_th12_laser_hit_draw_vec) {
+                p->AddQuadFilled(i.posA, i.posB, i.posC, i.posD, 0x88CC0000);
+                p->AddQuad(i.posA, i.posB, i.posC, i.posD, 0xCCFFFFFF);
+            }
+            p->PopClipRect();
+        }
+        RenderLockTimer(p);
+        GameUpdateOuter(p, 12);
+        const bool capture = mobile::enabled ? mobile::captures_advanced(false) : THAdvOptWnd::StaticUpdate();
+        GameGuiEnd(capture || ui.IsOpen());
+        GameGuiRender(IMPL_DRAW_DATA);
+        if (playback) restoreTools(restore);
+        return action;
+    }
+
+}
+#endif
 }

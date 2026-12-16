@@ -6,6 +6,8 @@
 #include "Renderer.hpp"
 #include "backends/imgui_impl_opengl3.h"
 #include <eagler/presentation/SdlGameViewport.hpp>
+#endif
+#if !defined(THPRAC_DRAW_DATA) || defined(THPRAC_DRAW_TEXTURES)
 #include "third_party/stb_image.h"
 #endif
 #include "thprac_utils.h"
@@ -187,11 +189,13 @@ HANDLE thcrap_tsa_dll;
 
 #pragma endregion
 
-#elif !defined(THPRAC_DRAW_DATA)
+#elif !defined(THPRAC_DRAW_DATA) || defined(THPRAC_DRAW_TEXTURES)
 ImTextureID ReadImage(const char* fileName, const unsigned char* srcData, size_t srcSz, ImVec2* sizeOut)
 {
+#ifndef THPRAC_DRAW_TEXTURES
     auto* renderer = touhou::sdl::current();
     if (!renderer) return nullptr;
+#endif
     int w, h;
     size_t size = 0;
     auto* file = fileName ? static_cast<unsigned char*>(SDL_LoadFile(fileName, &size)) : nullptr;
@@ -200,10 +204,22 @@ ImTextureID ReadImage(const char* fileName, const unsigned char* srcData, size_t
     if (!image && srcData && srcSz <= INT_MAX)
         image = stbi_load_from_memory(srcData, int(srcSz), &w, &h, nullptr, 4);
     if (!image) return nullptr;
+#ifdef THPRAC_DRAW_TEXTURES
+    static unsigned serial = 0;
+    if (sizeOut) *sizeOut = {float(w), float(h)};
+    return new DrawImage{w, h, image, ++serial};
+}
+void ReleaseImage(ImTextureID texture)
+{
+    auto* image = static_cast<DrawImage*>(texture);
+    stbi_image_free(image->pixels);
+    delete image;
+#else
     auto texture = renderer->create_imgui_texture(w, h, image);
     stbi_image_free(image);
     if (sizeOut && texture) *sizeOut = {float(w), float(h)};
     return reinterpret_cast<ImTextureID>(uintptr_t(texture));
+#endif
 }
 #endif
 
