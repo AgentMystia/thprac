@@ -158,6 +158,13 @@
       "native": {}
     },
     "th10": {
+      "includes": [
+        "web/cpp/game",
+        "web/cpp/sdl",
+        "web/cpp/platform",
+        "portable/sdl",
+        "desktop"
+      ],
       "game": {
         "web/cpp/game/TitleSelection": "web/cpp/game/TitleSelection",
         "web/cpp/game/TitleDraw": "web/cpp/game/TitleDraw",
