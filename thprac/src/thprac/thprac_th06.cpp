@@ -8,6 +8,42 @@
 #include <rapidjson/stringbuffer.h>
 #include <rapidjson/writer.h>
 #endif
+#ifdef THPRAC_PORTABLE
+#include "AnmManager.hpp"
+#include "AsciiManager.hpp"
+#include "BulletManager.hpp"
+#include "Controller.hpp"
+#include "EclManager.hpp"
+#include "Enemy.hpp"
+#include "EnemyEclInstr.hpp"
+#include "EnemyManager.hpp"
+#include "FileSystem.hpp"
+#include "GameManager.hpp"
+#include "Gui.hpp"
+#include "ItemManager.hpp"
+#include "MainMenu.hpp"
+#include "Player.hpp"
+#include "ReplayManager.hpp"
+#include "ResultScreen.hpp"
+#include "Rng.hpp"
+#include "SoundPlayer.hpp"
+#include "Stage.hpp"
+#include "Supervisor.hpp"
+#include "utils.hpp"
+#include "hooks.hpp"
+#include "ScreenEffect.hpp"
+#include "Touch.hpp"
+#include "ReplayExtension.hpp"
+#include "portable/sdl.hpp"
+#include "thprac_games_hooks.h"
+#include "thprac_utils.h"
+#include "thprac_res.h"
+#include <SDL3/SDL.h>
+#include <algorithm>
+#include <array>
+#include <format>
+#include <vector>
+#else
 #include "thprac_games_dx8.h"
 
 #include "thprac_utils.h"
@@ -22,8 +58,10 @@
 #include "thprac_th06.h"
 
 #include <mmeapi.h>
+#endif
 
 namespace THPrac {
+#ifndef THPRAC_PORTABLE
 extern bool g_forceRenderCursor;
 
 struct FastRetryOpt {
@@ -33,8 +71,24 @@ struct FastRetryOpt {
     int fast_retry_count_down = 0;
 };
 extern FastRetryOpt g_fast_re_opt;
+#endif
 
 namespace TH06 {
+#ifdef THPRAC_PORTABLE
+    using byte = uint8_t;
+    static uint32_t pressedKeys, previousKeys, repeatedKeys;
+    static std::span<uint8_t> loadedScript;
+    static bool pendingSound;
+    static bool preserveMusic;
+    static bool directReplaySave, saveSnapshot, activeRun;
+    static bool liveGame()
+    {
+        return g_Supervisor.curState == SUPERVISOR_STATE_GAMEMANAGER && !g_GameManager.demoMode;
+    }
+    static bool mutableGame() { return liveGame() && !g_GameManager.isInReplay; }
+
+    static void ReloadHitbox();
+#else
     static const GameManager* const GAME_MANAGER = (const GameManager* const)0x69bca0;
     static Chain* const CHAIN = (Chain* const)0x69d918;
     static EnemyManager* const ENEMY_MANAGER = (EnemyManager* const)0x4b79c8;
@@ -48,6 +102,7 @@ namespace TH06 {
 
     ImTextureID g_hitbox_textureID = NULL;
     ImVec2 g_hitbox_sz = { 32.0f, 32.0f };
+#endif
 
     ImVec2 g_books_pos[6] = { { 0.0f, 0.0f } };
 
@@ -97,6 +152,23 @@ namespace TH06 {
             if (is_save_loaded)
                 return;
             is_save_loaded = true;
+#ifdef THPRAC_PORTABLE
+            if(auto* file=FileSystem::OpenFileStream("score06.dat","rb")) {
+                int version=0;Save candidate;
+                if(SDL_ReadIO(file,&version,sizeof(version))==sizeof(version) && version==1 &&
+                    SDL_ReadIO(file,&candidate,sizeof(candidate))==sizeof(candidate))save_total=candidate;
+                SDL_CloseIO(file);
+            } else if(auto* file=FileSystem::OpenFileStream("spell_capture.dat","rb")) {
+                Save candidate{};
+                if(SDL_ReadIO(file,&candidate.SC_History,sizeof(candidate.SC_History))==sizeof(candidate.SC_History)) {
+                    SDL_ReadIO(file,&candidate.timePlayer,sizeof(candidate.timePlayer));
+                    for(auto& row:candidate.timePlayer)for(auto& value:row)
+                        value=std::clamp<std::int64_t>(value,0,INT64_MAX/1000000)*1000000;
+                    save_total=candidate;
+                }
+                SDL_CloseIO(file);
+            }
+#else
             PushCurrentDirectory(L"%appdata%\\ShanghaiAlice\\th06");
             auto fs_new = ::std::fstream("score06.dat", ::std::ios::in | ::std::ios::binary);
             if (fs_new.is_open()) {
@@ -126,11 +198,19 @@ namespace TH06 {
                 fs.close();
             }
             PopCurrentDirectory();
+#endif
         }
 
         void SaveSave()
         {
             int version = 1;
+#ifdef THPRAC_PORTABLE
+            if (auto* file = FileSystem::OpenFileStream("score06.dat", "wb")) {
+                SDL_WriteIO(file, &version, sizeof(version));
+                SDL_WriteIO(file, &save_total, sizeof(save_total));
+                SDL_CloseIO(file);
+            }
+#else
             PushCurrentDirectory(L"%appdata%\\ShanghaiAlice\\th06");
             auto fs = ::std::fstream("score06.dat", ::std::ios::out | ::std::ios::binary);
             if (fs.is_open()) {
@@ -139,10 +219,14 @@ namespace TH06 {
                 fs.close();
             }
             PopCurrentDirectory();
+#endif
         }
 
         void AddAttempt(int spell_id, byte diff, byte player_type)
         {
+#ifdef THPRAC_PORTABLE
+            if (unsigned(spell_id) >= 65 || diff >= 5 || player_type >= 4 || !mutableGame()) return;
+#endif
             LoadSave();
             save_total.SC_History[spell_id][diff][player_type][1]++;
             save_current.SC_History[spell_id][diff][player_type][1]++;
@@ -151,6 +235,9 @@ namespace TH06 {
 
         void AddCapture(int spell_id, byte diff, byte player_type)
         {
+#ifdef THPRAC_PORTABLE
+            if (unsigned(spell_id) >= 65 || diff >= 5 || player_type >= 4 || !mutableGame()) return;
+#endif
             LoadSave();
             save_total.SC_History[spell_id][diff][player_type][0]++;
             save_current.SC_History[spell_id][diff][player_type][0]++;
@@ -159,6 +246,9 @@ namespace TH06 {
 
         void AddTimeOut(int spell_id, byte diff, byte player_type)
         {
+#ifdef THPRAC_PORTABLE
+            if (unsigned(spell_id) >= 65 || diff >= 5 || player_type >= 4 || !mutableGame()) return;
+#endif
             LoadSave();
             save_total.SC_History[spell_id][diff][player_type][2]++;
             save_current.SC_History[spell_id][diff][player_type][2]++;
@@ -167,6 +257,26 @@ namespace TH06 {
 
         void IncreaseGameTime()
         {
+#ifdef THPRAC_PORTABLE
+            static uint64_t previous = 0, elapsed = 0;
+            auto now = SDL_GetTicksNS();
+            auto delta = previous ? now - previous : 0;
+            auto diff = unsigned(g_GameManager.difficulty);
+            auto shot = unsigned(GameManager::CharacterShotType());
+            if (!mutableGame() || g_GameManager.isInGameMenu || g_GameManager.isInRetryMenu ||
+                diff >= 5 || shot >= 4) {
+                previous = 0;
+                return;
+            }
+            previous = now;
+            save_total.timePlayer[diff][shot] += delta;
+            save_current.timePlayer[diff][shot] += delta;
+            elapsed += delta;
+            if (elapsed >= 180000000000ULL) {
+                elapsed = 0;
+                SaveSave();
+            }
+#else
             static int clockid = -1;
             static int64_t timePlayedns;
             DWORD gameState = *(DWORD*)(0x6C6EA4);
@@ -194,6 +304,7 @@ namespace TH06 {
             } else {
                 ResetClock(clockid);
             }
+#endif
         }
         
         
@@ -384,7 +495,9 @@ namespace TH06 {
     };
     bool thRestartFlag = false;
     bool threstartflag_normalgame = false;
+#ifndef THPRAC_PORTABLE
     extern constinit HookCtx th06_sfx_fix;
+#endif
 
     THPracParam thPracParam {};
 
@@ -454,13 +567,35 @@ namespace TH06 {
                     Open();
                 } else {
                     Close();
+#ifndef THPRAC_PORTABLE
                     *((int32_t*)0x6c6eb0) = 3;
+#endif
                 }
             }
         }
 
         Gui::GuiHotKeyChord mMenu { "ModMenuToggle", "BACKSPACE", Gui::GetBackspaceMenuChord() };
         
+#ifdef THPRAC_PORTABLE
+        Gui::GuiHotKey mMuteki { TH_MUTEKI, "F1", VK_F1 };
+
+        Gui::GuiHotKey mInfBombs { TH_INFBOMBS, "F3", VK_F3 };
+
+        Gui::GuiHotKey mInfPower { TH_INFPOWER, "F4", VK_F4 };
+
+        Gui::GuiHotKey mAutoBomb { TH_AUTOBOMB, "F6", VK_F6 };
+
+
+    public:
+        Gui::GuiHotKey mInfLives { TH_INFLIVES2, "F2", VK_F2 };
+
+        Gui::GuiHotKey mTimeLock { TH_TIMELOCK, "F5", VK_F5 };
+
+        Gui::GuiHotKey mElBgm { TH_EL_BGM, "F7", VK_F7 };
+        Gui::GuiHotKey mShowSpellCapture { THPRAC_INGAMEINFO, "F8", VK_F8 };
+
+        Gui::GuiHotKey mEnemyMuteki { TH_ENEMY_MUTEKI, "U", 'U' };
+#else
         HOTKEY_DEFINE(mMuteki, TH_MUTEKI, "F1", VK_F1)
         PATCH_HK(0x4277c2, "03"),
         PATCH_HK(0x42779a, "83c4109090")
@@ -517,6 +652,7 @@ namespace TH06 {
         HOTKEY_DEFINE(mEnemyMuteki, TH_ENEMY_MUTEKI, "U", 'U')
         PATCH_HK(0x412893, "909090909090")
         HOTKEY_ENDDEF();
+#endif
     };
 
     class THGuiPrac : public Gui::GameGuiWnd {
@@ -1079,7 +1215,11 @@ namespace TH06 {
                 auto oldStage = thPracParam.stage;
                 auto oldBgmFlag = THBGMTest();
                 thRestartFlag = true;
+#ifdef THPRAC_PORTABLE
+                THGuiPrac::singleton().State(5, g_GameManager.difficulty, g_GameManager.character, g_GameManager.shotType);
+#else
                 THGuiPrac::singleton().State(5);
+#endif
                 if (*(THOverlay::singleton().mElBgm) && !el_bgm_changed && oldMode == thPracParam.mode && oldStage == thPracParam.stage && oldBgmFlag == THBGMTest()) {
                     el_bgm_signal = true;
                 }
@@ -1210,8 +1350,12 @@ namespace TH06 {
                 if (mResume())
                     StateResume();
                 if (ImGui::IsItemFocused()) {
+#ifdef THPRAC_PORTABLE
+                    uint16_t key = pressedKeys, key_last = previousKeys;
+#else
                     WORD key = *(WORD*)(0x69D904);
                     WORD key_last = *(WORD*)(0x69D908);
+#endif
                     if (((key & (16)) == 16 && (key & (16)) != (key_last & (16)))) { // up
                         mNavFocus.ForceFocus(TH_TWEAK);
                     }
@@ -1229,8 +1373,12 @@ namespace TH06 {
                 if (mSettings())
                     inSettings = !inSettings;
                 if (ImGui::IsItemFocused()) {
+#ifdef THPRAC_PORTABLE
+                    uint16_t key = pressedKeys, key_last = previousKeys;
+#else
                     WORD key = *(WORD*)(0x69D904);
                     WORD key_last = *(WORD*)(0x69D908);
+#endif
                     if (((key & (32)) == 32 && (key & (32)) != (key_last & (32)))) { // down
                         mNavFocus.ForceFocus(TH_RESUME);
                     }
@@ -1329,7 +1477,11 @@ namespace TH06 {
                 mRepStatus = true;
                 if (mParamStatus) {
                     thPracParam = mRepParam;
+#ifdef THPRAC_PORTABLE
+                    pendingSound = true;
+#else
                     th06_sfx_fix.Enable();
+#endif
                 }
                 break;
             default:
@@ -1405,12 +1557,19 @@ namespace TH06 {
 
         virtual void OnContentUpdate() override
         {
+#ifdef THPRAC_PORTABLE
+            int32_t mBombCount = g_GameManager.bombsRemaining;
+            auto cur_player_type = GameManager::CharacterShotType();
+            auto diff = int(g_GameManager.difficulty);
+            if (unsigned(cur_player_type) >= 4 || unsigned(diff) >= 5) return;
+#else
             int32_t mBombCount = *(int8_t*)(0x0069BCC4);
 
             byte cur_player_typea = *(byte*)(0x69D4BD);
             byte cur_player_typeb = *(byte*)(0x69D4BE);
             byte cur_player_type = (cur_player_typea << 1) | cur_player_typeb;
             int8_t diff = *(int8_t*)(0x69bcb0);
+#endif
             auto diff_pl = std::format("{} ({})", S(IGI_DIFF[diff]), S(IGI_PL_06[cur_player_type]));
             auto diff_pl_sz = ImGui::CalcTextSize(diff_pl.c_str());
 
@@ -1447,15 +1606,28 @@ namespace TH06 {
                 ImGui::NextColumn();
                 ImGui::Text(S(THPRAC_INGAMEINFO_TH06_RANK));
                 ImGui::NextColumn();
+#ifdef THPRAC_PORTABLE
+                ImGui::Text("%6d.%02d", g_GameManager.rank, g_GameManager.subRank);
+#else
                 ImGui::Text("%6d.%02d", *(int32_t*)(0x69d710), *(int32_t*)(0x69d71C));
+#endif
             }
 
             ImGui::Columns(1);
 
+#ifdef THPRAC_PORTABLE
+            bool cur_is_in_spell = g_EnemyManager.spellcardInfo.isActive;
+#else
             bool cur_is_in_spell = *(bool*)(0x5A5F90);
+#endif
 
             if (booksInfo.is_books || cur_is_in_spell) {
+#ifdef THPRAC_PORTABLE
+                auto cur_spell_id = booksInfo.is_books ? TH06Save::spellid_books : g_EnemyManager.spellcardInfo.idx;
+                if (unsigned(cur_spell_id) >= 65) return;
+#else
                 byte cur_spell_id = booksInfo.is_books ? TH06Save::spellid_books : *(byte*)(0x5A5F98);
+#endif
 
                 ImGui::Text("%s", th06_spells_str[Gui::LocaleGet()][cur_spell_id]);
                 int tot_sc_caped = TH06Save::singleton().GetTotalSpellCardCount(cur_spell_id, diff, cur_player_type, TH06Save::Capture);
@@ -1474,22 +1646,35 @@ namespace TH06 {
         }
         virtual void OnPreUpdate() override
         {
+#ifdef THPRAC_PORTABLE
+            if (liveGame())
+#else
             if (GAME_MANAGER->isInGame || GAME_MANAGER->isInGameMenu || GAME_MANAGER->isInRetryMenu)
+#endif
             {
                 GameUpdateInner(6);
             }
+#ifdef THPRAC_PORTABLE
+            if (*THOverlay::singleton().mShowSpellCapture && liveGame()) {
+#else
             if (*THOverlay::singleton().mShowSpellCapture && ((GAME_MANAGER->isInGame || GAME_MANAGER->isInGameMenu || GAME_MANAGER->isInRetryMenu))) {
+#endif
                 SetPosRel(433.0f / 640.0f, 245.0f / 480.0f);
                 SetSizeRel(190.0f / 640.0f, 0.0f);
                 Open();
             } else {
                 Close();
+#ifndef THPRAC_PORTABLE
                 *((int32_t*)0x6c6eb0) = 3;
+#endif
             }
         }
     };
 
 
+#ifdef THPRAC_PORTABLE
+    float g_bossMoveDownRange = 0.5f;
+#else
     float g_bossMoveDownRange = BOSS_MOVE_DOWN_RANGE_INIT;
     EHOOK_ST(th06_bossmovedown, 0x0040917F, 5, {
         //float* left = (float*)(pCtx->Ecx + 0xE60);
@@ -1554,12 +1739,25 @@ namespace TH06 {
                 *(DWORD*)(panmvm + 0x7C) = 0xFFFFFFFF; // color
             }
      });
+#endif
 
     class THAdvOptWnd : public Gui::PPGuiWnd {
         SINGLETON(THAdvOptWnd)
         // Option Related Functions
 
     private:
+#ifdef THPRAC_PORTABLE
+        void FpsInit()
+        {
+            mOptCtx.fps_status = 2;
+            mOptCtx.fps_replay_slow = 15;
+            mOptCtx.fps_replay_fast = 480;
+        }
+        void FpsSet()
+        {
+            mOptCtx.fps_dbl = 1.0 / mOptCtx.fps;
+        }
+#else
         void FpsInit()
         {
             if ((mOptCtx.vpatch_base = (uintptr_t)GetModuleHandleW(L"openinputlagpatch.dll")) != NULL) {
@@ -1598,6 +1796,7 @@ namespace TH06 {
                 mOptCtx.oilp_set_replay_slow_fps(mOptCtx.fps_replay_slow);
             } 
         }
+#endif
         void GameplayInit()
         {
         }
@@ -1620,6 +1819,7 @@ namespace TH06 {
             OnLocaleChange();
             FpsInit();
 
+#ifndef THPRAC_PORTABLE
             for (int i = 0; i < 2; i++)
                 th06_rankdown_disable[i].Setup();
             for (int i = 0; i < 2; i++)
@@ -1632,12 +1832,22 @@ namespace TH06 {
             th06_render_life_threshold.Setup();
             th06_set_boss_lifebar.Toggle(g_adv_igi_options.th06_showBossLifeThreshold);
             th06_render_life_threshold.Toggle(g_adv_igi_options.th06_showBossLifeThreshold);
+#endif
             GameplayInit();
         }
 
     public:
         bool forceBossMoveDown = false;
-        __declspec(noinline) static bool StaticUpdate()
+#ifdef THPRAC_PORTABLE
+        void FpsUpd()
+        {
+#ifdef THPRAC_PORTABLE
+            FPSHelper(mOptCtx, THGuiRep::singleton().mRepStatus, true, false,
+                [](int32_t fps) { Sdl::interval = 1.0 / std::max(1, fps); });
+#endif
+        }
+#endif
+        THPRAC_NOINLINE static bool StaticUpdate()
         {
             auto& advOptWnd = THAdvOptWnd::singleton();
 
@@ -1791,7 +2001,9 @@ namespace TH06 {
         }
         void ContentUpdate()
         {
+#ifndef THPRAC_PORTABLE
             *((int32_t*)0x6c6eb0) = 3;
+#endif
             ImGui::TextUnformatted(S(TH_ADV_OPT));
             ImGui::Separator();
             ImGui::BeginChild("Adv. Options", ImVec2(0.0f, 0.0f));
@@ -1802,11 +2014,15 @@ namespace TH06 {
                 EndOptGroup();
             }
             {
+#ifdef THPRAC_PORTABLE
+                ImGui::Checkbox(S(TH06_RANKLOCK_DOWN), &g_adv_igi_options.th06_disable_drop_rank);
+#else
                 if (ImGui::Checkbox(S(TH06_RANKLOCK_DOWN), &g_adv_igi_options.th06_disable_drop_rank)){
 
                     for (int i = 0; i < 2; i++)
                         th06_rankdown_disable[i].Toggle(g_adv_igi_options.th06_disable_drop_rank);
                 }
+#endif
                 ImGui::SameLine();
                 HelpMarker(S(TH06_RANKLOCK_DOWN_DESC));
                 if (ImGui::IsKeyDown(0x10)) // shift
@@ -1814,17 +2030,23 @@ namespace TH06 {
                     if (ImGui::IsKeyPressed('C'))
                     {
                         g_adv_igi_options.th06_disable_drop_rank = !g_adv_igi_options.th06_disable_drop_rank;
+#ifndef THPRAC_PORTABLE
                         for (int i = 0; i < 2; i++)
                             th06_rankdown_disable[i].Toggle(g_adv_igi_options.th06_disable_drop_rank);
+#endif
                     }
                 }
             }
             DisableKeyOpt();
             KeyHUDOpt();
             InfLifeOpt();
+#ifdef THPRAC_PORTABLE
+            ImGui::Checkbox(S(TH_BOSS_FORCE_MOVE_DOWN), &forceBossMoveDown);
+#else
             if (ImGui::Checkbox(S(TH_BOSS_FORCE_MOVE_DOWN), &forceBossMoveDown)) {
                 th06_bossmovedown.Toggle(forceBossMoveDown);
             }
+#endif
             ImGui::SameLine();
             HelpMarker(S(TH_BOSS_FORCE_MOVE_DOWN_DESC));
             ImGui::SameLine();
@@ -1841,6 +2063,9 @@ namespace TH06 {
             ImGui::SameLine();
             HelpMarker(S(THPRAC_INGAMEINFO_TH06_SHOW_HITBOX_DESC));
             ImGui::SameLine();
+#ifdef THPRAC_PORTABLE
+                if (ImGui::Button(S(THPRAC_INGAMEINFO_TH06_SHOW_HITBOX_RELOAD))) ReloadHitbox();
+#else
             if (ImGui::Button(S(THPRAC_INGAMEINFO_TH06_SHOW_HITBOX_RELOAD))) {
                 if (g_hitbox_textureID)
                 {
@@ -1852,6 +2077,7 @@ namespace TH06 {
                 ((LPDIRECT3DTEXTURE8)g_hitbox_textureID)->GetLevelDesc(0, &desc);
                 g_hitbox_sz.x = static_cast<float>(desc.Width),g_hitbox_sz.y = static_cast<float>(desc.Height);
             }
+#endif
             ImGui::Checkbox(S(THPRAC_TH06_SHOW_REP_MARKER), &g_adv_igi_options.th06_showRepMarker);
             ImGui::Checkbox(S(THPRAC_TH06_FIX_RAND_SEED), &g_adv_igi_options.th06_fix_seed);
             ImGui::SameLine();
@@ -1862,19 +2088,28 @@ namespace TH06 {
             ImGui::Text("%s: %d",S(THPRAC_TH06_REP_RAND_SEED),g_last_rep_seed);
 
             if (ImGui::Checkbox(S(THPRAC_INGAMEINFO_TH06_SHOW_POINT), &g_adv_igi_options.th06_show_grey_item)) {
+#ifndef THPRAC_PORTABLE
                 th06_grey.Toggle(g_adv_igi_options.th06_show_grey_item);
+#endif
                 TH06InGameInfo::singleton().mGreyInBombCount = 0;
                 TH06InGameInfo::singleton().mGreyCount = 0;
             }
 
             ImGui::SameLine();
+#ifdef THPRAC_PORTABLE
+            ImGui::Checkbox(S(THPRAC_INGAMEINFO_TH06_SHOW_THRESHOLD), &g_adv_igi_options.th06_showBossLifeThreshold);
+#else
             if (ImGui::Checkbox(S(THPRAC_INGAMEINFO_TH06_SHOW_THRESHOLD), &g_adv_igi_options.th06_showBossLifeThreshold)) {
                 th06_set_boss_lifebar.Toggle(g_adv_igi_options.th06_showBossLifeThreshold);
                 th06_render_life_threshold.Toggle(g_adv_igi_options.th06_showBossLifeThreshold);
             }
+#endif
             ImGui::SameLine();
             HelpMarker(S(THPRAC_INGAMEINFO_TH06_SHOW_THRESHOLD_DESC));
 
+#ifdef THPRAC_PORTABLE
+            ImGui::Checkbox(S(THPRAC_TH06_BACKGROUND_FIX), &g_adv_igi_options.th06_bg_fix);
+#else
             if (ImGui::Checkbox(S(THPRAC_TH06_BACKGROUND_FIX), &g_adv_igi_options.th06_bg_fix))
             {
                 if (g_adv_igi_options.th06_bg_fix)
@@ -1882,11 +2117,16 @@ namespace TH06 {
                 else
                     DisableAllHooks(TH06BgFix);
             }
+#endif
             HelpMarker(S(THPRAC_INGAMEINFO_ADV_DESC1));
             ImGui::SameLine();
             HelpMarker(S(THPRAC_INGAMEINFO_ADV_DESC2));
 
+#ifdef THPRAC_PORTABLE
+                SSS::SSS_UI(6);
+#else
             SSS::SSS_UI(6);
+#endif
 
             {
                 ImGui::SetNextWindowCollapsed(false);
@@ -1938,7 +2178,11 @@ namespace TH06 {
 
     void ECLWarp(int32_t time)
     {
+#ifdef THPRAC_PORTABLE
+        g_EnemyManager.timelineTime.SetCurrent(time);
+#else
         *((int32_t*)(0x5a5fb0)) = time;
+#endif
     }
     void ECLSetHealth(ECLHelper& ecl, int offset, int32_t ecl_time, int32_t time)
     {
@@ -1957,6 +2201,14 @@ namespace TH06 {
     }
     void ECLNameFix()
     {
+#ifdef THPRAC_PORTABLE
+        if (thPracParam.stage == 5) {
+            g_AnmManager->LoadAnm(11, "data/eff06.anm", 691);
+        } else if (thPracParam.stage == 6) {
+            g_AnmManager->LoadAnm(11, "data/eff07.anm", 691);
+            g_AnmManager->LoadAnm(18, "data/face12c.anm", 1192);
+        }
+#else
         void* thisPtr = *((void**)0x6d4588);
         if (thPracParam.stage == 5) {
             asm_call<0x431dc0, Thiscall>(thisPtr, 11, "data/eff06.anm", 691);
@@ -1964,8 +2216,28 @@ namespace TH06 {
             asm_call<0x431dc0, Thiscall>(thisPtr, 11, "data/eff07.anm", 691);
             asm_call<0x431dc0, Thiscall>(thisPtr, 18, "data/face12c.anm", 1192);
         }
+#endif
     }
-    __declspec(noinline) void THPatch(ECLHelper& ecl, th_sections_t section)
+#ifdef THPRAC_PORTABLE
+    // Purple's Windows default_random_engine is MSVC mt19937. Preserve MSVC STL's
+    // uniform_int_distribution(0,640), whose range reduction differs from libc++.
+    // Reduction follows MSVC _Rng_from_urng_v2 (Apache-2.0 WITH LLVM-exception).
+    inline int PurpleDollsRandomInsert(std::uint16_t seed) {
+        std::mt19937 engine(seed);
+        constexpr std::uint32_t range=641;
+        std::uint64_t product=std::uint64_t(std::uint32_t(engine()))*range;
+        std::uint32_t remainder=std::uint32_t(product);
+        if(remainder<range) {
+            constexpr std::uint32_t threshold=(std::uint32_t(0)-range)%range;
+            while(remainder<threshold) {
+                product=std::uint64_t(std::uint32_t(engine()))*range;
+                remainder=std::uint32_t(product);
+            }
+        }
+        return int(product>>32);
+    }
+#endif
+    THPRAC_NOINLINE void THPatch(ECLHelper& ecl, th_sections_t section)
     {
         int shot;
         auto s2b_nd = [&]() {
@@ -2370,9 +2642,13 @@ namespace TH06 {
             break;
         case THPrac::TH06::TH06_ST5_BOSS6:
         {
+#ifdef THPRAC_PORTABLE
+            auto* pBulletInsertCount = &g_BulletManager.nextBulletIndex;
+#else
             std::default_random_engine rand_engine(*(WORD*)(0x69D8F8));
             std::uniform_int_distribution<int32_t> rand_value(0, 640);
             DWORD* pBulletInsertCount = (DWORD*)(0x005A5FF8 + 0xF5C00);
+#endif
             switch (thPracParam.phase) {
             case 0:
                 break;
@@ -2383,7 +2659,11 @@ namespace TH06 {
                 *pBulletInsertCount = 550;
                 break;
             case 3:
+#ifdef THPRAC_PORTABLE
+                *pBulletInsertCount = PurpleDollsRandomInsert(g_Rng.seed);
+#else
                 *pBulletInsertCount = rand_value(rand_engine);
+#endif
                 break;
             }
         }
@@ -2411,7 +2691,11 @@ namespace TH06 {
             }
             break;
         case THPrac::TH06::TH06_ST6_MID2:
+#ifdef THPRAC_PORTABLE
+            shot = GameManager::CharacterShotType();
+#else
             shot = (int)(*((int8_t*)0x69d4bd) * 2) + *((int8_t*)0x69d4be);
+#endif
             if (shot > 1)
                 shot = 1099;
             else if (!shot)
@@ -2795,7 +3079,7 @@ namespace TH06 {
             break;
         }
     }
-    __declspec(noinline) void THStageWarp([[maybe_unused]] ECLHelper& ecl, int stage, int portion)
+    THPRAC_NOINLINE void THStageWarp([[maybe_unused]] ECLHelper& ecl, int stage, int portion)
     {
         if (stage == 1) {
             switch (portion) {
@@ -2954,10 +3238,15 @@ namespace TH06 {
             }
         }
     }
-    __declspec(noinline) void THSectionPatch()
+#ifdef THPRAC_PORTABLE
+    THPRAC_NOINLINE void THSectionPatch(ECLHelper& ecl)
+    {
+#else
+    THPRAC_NOINLINE void THSectionPatch()
     {
         ECLHelper ecl;
         ecl.SetBaseAddr((void*)0x487e50);
+#endif
 
         auto section = thPracParam.section;
         if (section >= 10000 && section < 20000) {
@@ -2991,6 +3280,862 @@ namespace TH06 {
     }
 #endif
 
+#ifdef THPRAC_PORTABLE
+    void DisableShakeScreenEffect()
+    {
+        ScreenEffect::RequestShakeCancelForRestart();
+    }
+
+    static ImTextureID g_hitbox_textureID = nullptr;
+    static ImVec2 g_hitbox_sz;
+
+    static void ReloadHitbox()
+    {
+        if (g_hitbox_textureID) ReleaseImage(g_hitbox_textureID);
+        g_hitbox_textureID = ReadImage("hitbox.png", reinterpret_cast<const unsigned char*>(hitbox_file),
+                                       sizeof(hitbox_file) - 1, &g_hitbox_sz);
+    }
+
+    bool ConsumeScreenshot()
+    {
+        bool requested = saveSnapshot;
+        saveSnapshot = false;
+        return requested;
+    }
+
+    bool RedrawWholeFrame() { return g_adv_igi_options.th06_bg_fix; }
+
+    static void RenderRepMarker(ImDrawList* p)
+    {
+        if (g_adv_igi_options.th06_showRepMarker) {
+            bool is_rep = g_GameManager.isInReplay;
+            auto gameState = g_Supervisor.curState;
+            if (is_rep && gameState == 2) {
+                auto f = ImGui::GetFont();
+                auto sz = f->CalcTextSizeA(20, 100, 100, "ＲＥＰ");
+                ImVec2 p1 = { 416.0f, 464.0f };
+                p->AddRectFilled({ p1.x - sz.x, p1.y - sz.y }, p1, 0x77000000);
+                p->AddText(f, 20, { p1.x - sz.x, p1.y - sz.y }, 0xFFFFFFFF, "ＲＥＰ");
+            }
+        }
+    }
+    static void RenderLockTimer(ImDrawList* p)
+    {
+        if (g_adv_igi_options.enable_lock_timer_autoly && *THOverlay::singleton().mTimeLock) {
+            std::string time_text = std::format("{:.2f}", (float)g_lock_timer / 60.0f);
+            auto sz = ImGui::CalcTextSize(time_text.c_str());
+            p->AddRectFilled({ 32.0f, 0.0f }, { 110.0f, sz.y }, 0xFFFFFFFF);
+            p->AddText({ 110.0f - sz.x, 0.0f }, 0xFF000000, time_text.c_str());
+        }
+    }
+    static float MInterpolation(float t, float a, float b)
+    {
+        if (t < 0.0f) {
+            return a;
+        } else if (t < 0.5) {
+            float k = (b - a) * 2.0f;
+            return k * t * t + a;
+        } else if (t < 1.0f) {
+            float k = (b - a) * 2.0f;
+            t = t - 1.0f;
+            return -k * t * t + b;
+        }
+        return b;
+    }
+    inline void RenderPlHitbox(ImDrawList* p,bool enabled,ImTextureID texture,ImVec2 size,float frameAdvance)
+    {
+        { // player hitbox
+            static float t = 0.0f;
+            static bool is_shift_pressed = false;
+            if (enabled && texture != NULL) {
+                bool is_time_stopped = g_GameManager.isTimeStopped;
+                int gameState=g_Supervisor.curState;
+                bool pauseMenuState=g_GameManager.isInGameMenu;
+                u16 keyState=g_CurFrameInput;
+                if (!is_time_stopped)
+                    is_shift_pressed = keyState & 0x4;
+                if (gameState == SUPERVISOR_STATE_GAMEMANAGER && is_shift_pressed) {
+                    if (pauseMenuState == 0) {
+                        if (!is_time_stopped)
+                            t += frameAdvance;
+                        float scale = MInterpolation(t / 18.0f, 1.5f, 1.0f),
+                              scale2 = MInterpolation(t / 12.0f, 0.3f, 1.0f),
+                              angle = 3.14159f,
+                              angle2 = 0.0f,
+                              alpha = t < 6.0f ? t / 6.0f : 1.0f;
+                        if (t < 18.0f) {
+                            angle = MInterpolation(t / 18.0f, 3.14159f, -3.14159f);
+                            angle2 = -angle;
+                        } else {
+                            angle = -3.14159f + t * 0.05235988f;
+                            angle2 = 3.14159f - t * 0.05235988f;
+                        }
+                        scale *= 0.75f;
+                        scale2 *= 0.75f; // 32->24
+                        p->PushClipRect({ 32.0f, 16.0f }, { 416.0f, 464.0f });
+                        ImVec2 p1 = { g_Player.positionCenter.x + 32.0f, g_Player.positionCenter.y + 16.0f };
+                        float c, s;
+                        c = cosf(angle) * scale * size.x, s = sinf(angle) * scale * size.y;
+                        p->AddImageQuad(texture, { p1.x + c, p1.y + s }, { p1.x - s, p1.y + c }, { p1.x - c, p1.y - s }, { p1.x + s, p1.y - c }, { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 }, ImGui::ColorConvertFloat4ToU32({ 1, 1, 1, alpha }));
+                        c = cosf(angle2) * scale2 * size.x, s = sinf(angle2) * scale2 * size.y;
+                        p->AddImageQuad(texture, { p1.x + c, p1.y + s }, { p1.x - s, p1.y + c }, { p1.x - c, p1.y - s }, { p1.x + s, p1.y - c });
+                        p->PopClipRect();
+                    }
+                } else {
+                    t = 0.0f;
+                }
+            }
+        }
+    }
+
+    inline void RenderBtHitbox(ImDrawList* p, bool enabled)
+    {
+        // show bullet hitbox
+        if (enabled) {
+            const bool is_practice = g_GameManager.isInPracticeMode;
+            const int gameState = g_Supervisor.curState;
+            const bool is_rep = g_GameManager.isInReplay;
+            if (((is_practice) || (is_rep) || (thPracParam.mode == 1)) && gameState == SUPERVISOR_STATE_GAMEMANAGER) {
+                p->PushClipRect({ 32.0f, 16.0f }, { 416.0f, 464.0f });
+                ImVec2 stage_pos = { 32.0f, 16.0f };
+                ImVec2 plpos1{g_Player.hitboxTopLeft.x,g_Player.hitboxTopLeft.y};
+                ImVec2 plpos2{g_Player.hitboxBottomRight.x,g_Player.hitboxBottomRight.y};
+                float plhit = plpos2.x - plpos1.x;
+
+                // bullet hitbox
+                for (int i = 0; i < 640; i++) {
+                    const auto& bullet = g_BulletManager.bullets[i];
+                    if ((bullet.state != 1) || (bullet.state == 0)) {
+                        continue;
+                    }
+                    ImVec2 pos{bullet.pos.x,bullet.pos.y};
+                    ImVec2 hit{bullet.sprites.grazeSize.x,bullet.sprites.grazeSize.y};
+
+                    ImVec2 p1 = { pos.x - hit.x * 0.5f - plhit * 0.5f + stage_pos.x, pos.y - hit.y * 0.5f - plhit * 0.5f + stage_pos.y };
+                    ImVec2 p2 = { pos.x + hit.x * 0.5f + plhit * 0.5f + stage_pos.x, pos.y + hit.y * 0.5f + plhit * 0.5f + stage_pos.y };
+                    p->AddRectFilled(p1, p2, 0x88002288);
+                    p->AddRect(p1, p2, 0xFFFFFFFF, 0.0f);
+                }
+
+                // laser hitbox
+                for (int i = 0; i < 64; i++) {
+                    const auto& laser = g_BulletManager.lasers[i];
+                    const bool is_used = laser.inUse;
+                    if (is_used) {
+                        ImVec2 pos{laser.pos.x,laser.pos.y};
+                        float angle = laser.angle;
+                        float quat_width = laser.width * 0.5f * 0.5f;
+                        float half_width_pl = plhit * 0.5f;
+                        float start_ofs = laser.startOffset;
+                        float end_ofs = laser.endOffset;
+                        int state = laser.state;
+
+                        int start_time_graze = laser.hitboxStartTime;
+                        int end_time_graze = laser.hitboxEndDelay;
+                        int time_cur_state = laser.timer.current;
+                        float sub_frame = laser.timer.subFrame;
+                        if (state == 0) {
+                            int state_change_time_hit = laser.startTime;
+                            float l2 = 0.0f;
+                            if (time_cur_state <= state_change_time_hit - std::max(30, state_change_time_hit)) {
+                                l2 = 1.2f * 0.5f;
+                            } else {
+                                l2 = quat_width * ((float)time_cur_state + sub_frame) / (float)state_change_time_hit;
+                            }
+                            float mid = (start_ofs + end_ofs) * 0.5f;
+                            start_ofs = mid - l2;
+                            end_ofs = mid + l2;
+                        }
+                        if (state == 2) {
+                            int state_change_time_disappear = laser.despawnDuration;
+                            float l2 = 0.0f;
+                            if (state_change_time_disappear > 0) {
+                                l2 = quat_width - quat_width * ((float)time_cur_state + sub_frame) / (float)state_change_time_disappear;
+                            }
+                            float mid = (start_ofs + end_ofs) * 0.5f;
+                            start_ofs = mid - l2;
+                            end_ofs = mid + l2;
+                        }
+                        if (state == 1 || (state == 0 && time_cur_state >= start_time_graze) || (state == 2 && time_cur_state < end_time_graze)) {
+                            float c = cosf(angle);
+                            float s = sinf(angle);
+                            ImVec2 hitpos[4] = {
+                                { start_ofs - half_width_pl, -quat_width - half_width_pl },
+                                { end_ofs + half_width_pl, -quat_width - half_width_pl },
+                                { end_ofs + half_width_pl, quat_width + half_width_pl },
+                                { start_ofs - half_width_pl, quat_width + half_width_pl }
+                            };
+                            auto RotPos = [](ImVec2 p, float c, float s) -> ImVec2 {
+                                return { p.x * c - p.y * s, p.x * s + p.y * c };
+                            };
+                            for (int j = 0; j < 4; j++) {
+                                hitpos[j] = RotPos(hitpos[j], c, s);
+                                hitpos[j].x += pos.x + stage_pos.x;
+                                hitpos[j].y += pos.y + stage_pos.y;
+                            }
+                            p->AddQuad(hitpos[0], hitpos[1], hitpos[2], hitpos[3], 0xFFFF0000);
+                            p->AddQuadFilled(hitpos[0], hitpos[1], hitpos[2], hitpos[3], 0x88882200);
+                        }
+                    }
+                }
+
+                // enemy hitbox
+                for (int i = 0; i < 0x100; i++) {
+                    const auto& enemy = g_EnemyManager.enemies[i];
+                    if (enemy.flags.isSlotOccupied) {
+                        if (enemy.flags.hasBeenInBounds && enemy.flags.isCollidable && enemy.flags.isInteractable) {
+                            ImVec2 pos{enemy.position.x,enemy.position.y};
+                            ImVec2 hit{enemy.hitboxDimensions.x,enemy.hitboxDimensions.y};
+                            hit.x *= 0.666666f;
+                            hit.y *= 0.666666f;
+                            ImVec2 p1 = { pos.x - hit.x * 0.5f - plhit * 0.5f + stage_pos.x, pos.y - hit.y * 0.5f - plhit * 0.5f + stage_pos.y };
+                            ImVec2 p2 = { pos.x + hit.x * 0.5f + plhit * 0.5f + stage_pos.x, pos.y + hit.y * 0.5f + plhit * 0.5f + stage_pos.y };
+                            p->AddRectFilled(p1, p2, 0xAAFF5500);
+                            p->AddRect(p1, p2, 0xFFFFFFFF);
+                        }
+                    }
+                }
+                 p->PopClipRect();
+            }
+        }
+    }
+
+template<class Bullets, class Random>
+float WallAngle(int section, float bossx, float bossy, float plx, float ply,
+                float lastx, float lasty, const Bullets& bullets, Random random) {
+    const float angle_pl=std::atan2(ply-bossy,plx-bossx);
+    const float decision=random();
+    auto eligible=[](const auto& b) {
+        return b.state && b.state!=5 && b.sprites.spriteBullet.sprite &&
+            b.sprites.spriteBullet.sprite->heightPx<30.0f && b.speed==0.0f;
+    };
+    if(section == TH06_ST6_BOSS6) {
+        if(decision<0.4f) {
+            float nearest=99999.0f;
+            for(const auto& b:bullets) if(eligible(b))
+                nearest=std::min(nearest,std::hypot(b.pos.x-bossx,b.pos.y-bossy));
+            if(decision<0.2f)
+                return angle_pl-nearest*3.14159f/256.0f-0.5235988f+random()*0.5235988f;
+            return angle_pl-nearest*3.14159f/256.0f-1.570796f+random()*1.745329f;
+        }
+        if(decision<0.9f)
+            return 3.14159f-std::hypot(ply-bossy,plx-bossx)*3.14159f/256.0f-0.2617f+random()*0.5235988f;
+        return random()*6.28318f-3.1415926f;
+    }
+    if(decision<0.8f) {
+        float nearest=99999.0f,x=0,y=0;
+        for(const auto& b:bullets) if(eligible(b)) {
+            const float distance=std::hypot(b.pos.x-lastx,b.pos.y-lasty);
+            if(nearest>distance) {nearest=distance;x=b.pos.x;y=b.pos.y;}
+        }
+        return angle_pl-std::hypot(x-bossx,y-bossy)*3.14159f/256.0f+(random()-0.5f)*2.0f*0.34f;
+    }
+    return random()*6.28318f-3.1415926f;
+}
+inline float WallSnipe(float original,float bx,float by,float px,float py,int near,int far) {
+    const float distance=std::min(std::hypot(px-bx,py-by),400.0f);
+    const float random_near=1.0f-near/100.0f,random_far=1.0f-far/100.0f;
+    return original*(distance*(random_far-random_near)/400.0f+random_near)+std::atan2(py-by,px-bx);
+}
+    bool THGuiCreate(int locale)
+    {
+        if (g_gameGuiContext) return true;
+        InitHook(6);
+        if (!GameGuiInit(Gui::INGAGME_INPUT_GEN1, reinterpret_cast<intptr_t>(&pressedKeys),
+                         reinterpret_cast<intptr_t>(&previousKeys), reinterpret_cast<intptr_t>(&repeatedKeys))) {
+            ImGui::DestroyContext(g_gameGuiContext);
+            g_gameGuiContext = nullptr;
+            return false;
+        }
+        Gui::LocaleSet(static_cast<Gui::locale_t>(locale));
+        Gui::MenuChordInitArrays();
+        THPauseMenu::singleton();
+        THGuiPrac::singleton();
+        THGuiRep::singleton();
+        THOverlay::singleton();
+        TH06InGameInfo::singleton();
+        THAdvOptWnd::singleton();
+        return true;
+    }
+
+    void THGuiClose()
+    {
+        Sdl::interval = 1.0 / 60.0;
+        TH06Save::singleton().SaveSave();
+        if (g_hitbox_textureID) ReleaseImage(g_hitbox_textureID);
+        g_hitbox_textureID = nullptr;
+        SSS::ReleaseTexture();
+        g_input_opt.reset();
+        if (g_gameGuiContext) ImGui::DestroyContext(g_gameGuiContext);
+        g_gameGuiContext = nullptr;
+    }
+
+    void THGuiUpdate(uint16_t buttons, uint16_t previous, uint16_t repeat)
+    {
+        pressedKeys = buttons;
+        previousKeys = previous;
+        repeatedKeys = repeat & TH_BUTTON_DIRECTION;
+        GameGuiBegin(IMPL_DRAW_DATA, !THAdvOptWnd::singleton().IsOpen());
+        THPauseMenu::singleton().Update();
+        THGuiPrac::singleton().Update();
+        THGuiRep::singleton().Update();
+        THOverlay::singleton().Update();
+        TH06InGameInfo::singleton().Update();
+        if (g_adv_igi_options.show_keyboard_monitor && g_Supervisor.curState == 2) {
+            RecordKey(6, g_CurFrameInput);
+            g_adv_igi_options.keyboard_style.size = { 40.0f, 40.0f };
+            KeysHUD(6, { 1280.0f, 0.0f }, { 833.0f, 0.0f }, g_adv_igi_options.keyboard_style);
+        }
+        auto* p = ImGui::GetOverlayDrawList();
+        auto& info = TH06InGameInfo::singleton();
+        if (info.booksInfo.is_books) ++info.booksInfo.time_books;
+        TH06Save::singleton().IncreaseGameTime();
+        if (g_adv_igi_options.th06_show_hitbox && !g_hitbox_textureID) ReloadHitbox();
+        RenderPlHitbox(ImGui::GetBackgroundDrawList(), g_adv_igi_options.th06_show_hitbox,
+                       g_hitbox_textureID, g_hitbox_sz, 1.f);
+        if (liveGame()) SSS::SSS_Update(6, {g_Player.positionCenter.x, g_Player.positionCenter.y});
+        RenderRepMarker(p);
+        if (liveGame() && g_adv_igi_options.th06_showBossLifeThreshold) {
+            const auto* boss = g_EnemyManager.bosses[0];
+            if (boss && boss->maxLife > 0 && boss->lifeCallbackThreshold > 0) {
+                float ratio = float(std::min(boss->life, boss->lifeCallbackThreshold)) / boss->maxLife;
+                p->AddRectFilled({ 80, 16 }, { 80 + 288 * std::clamp(ratio, 0.f, 1.f), 19 }, 0xffaaaaff);
+            }
+        }
+        RenderBtHitbox(p, g_show_bullet_hitbox);
+        RenderLockTimer(p);
+        GameUpdateOuter(p, 6);
+        bool drawCursor = THAdvOptWnd::StaticUpdate() || THGuiPrac::singleton().IsOpen();
+        THAdvOptWnd::singleton().FpsUpd();
+        GameGuiEnd(drawCursor);
+        GameGuiRender(IMPL_DRAW_DATA);
+        saveSnapshot |= Gui::GetChordPressed(Gui::GetScreenshotChord());
+    }
+
+    static std::vector<uint8_t> ReadReplay(const char* filename)
+    {
+        if (!filename || !*filename) return {};
+        size_t size = 0;
+        auto* raw = static_cast<uint8_t*>(SDL_LoadFile(filename, &size));
+        if (!raw) return {};
+        std::vector<uint8_t> bytes(raw, raw + size);
+        SDL_free(raw);
+        return bytes;
+    }
+
+    MOD_HOOK(ReplayManager::FinishReplayFile, HEAD)
+    void th06_save_replay(const char* path, bool keepRecording)
+    {
+        if (keepRecording || !thPracParam.mode) return;
+        auto bytes = ReadReplay(path);
+        if (!bytes.empty() && THSaveReplay(bytes, bytes.size() + 2048))
+            SDL_SaveFile(path, bytes.data(), bytes.size());
+    }
+
+
+    static bool starting, restarting, playingStage;
+    static int savedShot;
+
+    MOD_HOOK(MainMenu::SelectPracticeStage, CANCEL_WITH)
+    std::optional<bool> th06_prac_menu(MainMenu& self)
+    {
+        auto& game = g_GameManager;
+        auto& menu = THGuiPrac::singleton();
+        auto state = [&](int action) { menu.State(action, game.difficulty, game.character, game.shotType); };
+        if (self.stateTimer <= 1) {
+            thPracParam.Reset();
+            THGuiRep::singleton().State(1);
+            state(1);
+            return false;
+        }
+        if (ImGui::IsAnyItemActive() || ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel))
+            return false;
+        if (WAS_PRESSED(TH_BUTTON_RETURNMENU)) {
+            state(4);
+            self.stateTimer = std::max<int>(self.stateTimer, 30);
+            return std::nullopt;
+        }
+        if (WAS_PRESSED(TH_BUTTON_SELECTMENU)) {
+            state(3);
+            starting = true;
+            game.currentStage = game.menuCursorBackup = thPracParam.stage;
+            return true;
+        }
+        state(2);
+        return false;
+    }
+
+    MOD_HOOK(MainMenu::ChoosePracticeLevel, CANCEL_WITH)
+    std::optional<ZunResult> th06_prac_draw(const MainMenu& self)
+    {
+        if (self.gameState == STATE_PRACTICE_LVL_SELECT) return ZUN_SUCCESS;
+        return std::nullopt;
+    }
+
+    MOD_HOOK(MainMenu::LoadReplayMenu, HEAD)
+    void th06_rep_menu_1() { THGuiRep::singleton().State(1); }
+
+    MOD_HOOK(MainMenu::ReplayHandling, AFTER_STORE, &MainMenu::chosenReplay)
+    void th06_rep_menu_2(MainMenu& self)
+    {
+        if (unsigned(self.chosenReplay) < std::size(self.replayFilePaths))
+            THGuiRep::singleton().State(2, ReadReplay(self.replayFilePaths[self.chosenReplay]));
+    }
+
+    MOD_HOOK(GameManager::AddedCallback, HEAD)
+    void th06_enter_game(GameManager* mgr)
+    {
+        loadedScript = {};
+        playingStage = false;
+        g_lock_timer = 0;
+        g_last_boss_x = g_last_boss_y = 0;
+        TH06InGameInfo::singleton().GameStartInit();
+        auto& replay = THGuiRep::singleton();
+        if (mgr->isInReplay && !mgr->demoMode) {
+            thPracParam.Reset();
+            replay.State(2, ReadReplay(reinterpret_cast<const char*>(mgr->replayFile)));
+            replay.State(3);
+            activeRun = thPracParam.mode && thPracParam.stage == mgr->currentStage;
+            if (!activeRun) thPracParam.Reset();
+        } else {
+            replay.State(1);
+            activeRun = (starting || restarting) && !mgr->demoMode;
+            if (activeRun) {
+                mgr->currentStage = thPracParam.stage;
+                mgr->isInPracticeMode = thPracParam.stage != 6;
+                if (thPracParam.stage == 6) mgr->difficulty = EXTRA;
+            } else thPracParam.Reset();
+        }
+        if (!restarting) preserveMusic = false;
+        starting = restarting = false;
+        pendingSound = thPracParam.mode == 1;
+    }
+
+    MOD_HOOK(GameManager::AddedCallback, BEFORE_STORE, &GameManager::randomSeed)
+    void th06_set_seed(GameManager* mgr)
+    {
+        if (mgr->isInReplay) g_last_rep_seed = g_Rng.seed;
+        else if (g_adv_igi_options.th06_fix_seed && (mgr->currentStage == 1 || mgr->currentStage == 7) &&
+                 (!thPracParam.mode || !thPracParam.section || thPracParam.section == 10101))
+            g_Rng.seed = static_cast<u16>(g_adv_igi_options.th06_seed);
+    }
+
+    MOD_HOOK(EclManager::Load, TAIL)
+    void th06_ecl_load(EclManager& self)
+    {
+        loadedScript = { reinterpret_cast<uint8_t*>(const_cast<EclRawHeader*>(self.eclFile)), size_t(g_LastFileSize) };
+    }
+
+    MOD_HOOK(GameManager::AddedCallback, BEFORE_CALL, &GameManager::PlayStageMusic)
+    void th06_patch_main(GameManager* mgr)
+    {
+        auto& config = thPracParam;
+        THPauseMenu::singleton().el_bgm_changed = false;
+        if (config.mode == 1 && mgr->currentStage == config.stage + 1) {
+            mgr->livesRemaining = config.life;
+            mgr->bombsRemaining = config.bomb;
+            mgr->currentPower = config.power;
+            mgr->guiScore = mgr->score = uint32_t(config.score);
+            mgr->grazeInStage = mgr->grazeInTotal = config.graze;
+            mgr->pointItemsCollectedInStage = mgr->pointItemsCollected = config.point;
+            mgr->rank = config.rank;
+            if (config.rankLock) mgr->minRank = mgr->maxRank = config.rank;
+            if (mgr->difficulty != EXTRA) {
+                mgr->extraLives = (config.score >= 60000000) + (config.score >= 40000000) +
+                                  (config.score >= 20000000) + (config.score >= 10000000);
+            }
+            ECLWarp(config.frame);
+            if (config.section && !loadedScript.empty()) {
+                auto copy = std::vector<uint8_t>(loadedScript.begin(), loadedScript.end());
+                std::span<uint8_t> parts[]{ copy };
+                ECLHelper ecl;
+                ecl.SetBaseAddr(parts);
+                const auto timer = g_EnemyManager.timelineTime;
+                const auto index = g_BulletManager.nextBulletIndex;
+                THSectionPatch(ecl);
+                if (ecl.valid) std::copy(copy.begin(), copy.end(), loadedScript.begin());
+                else {
+                    g_EnemyManager.timelineTime = timer;
+                    g_BulletManager.nextBulletIndex = index;
+                }
+            }
+        }
+        config._playLock = true;
+    }
+
+    MOD_HOOK(GameManager::PlayStageMusic, MODIFY_VARIABLE, "track", 1)
+    i32 th06_bgm(i32 track) { return THBGMTest() ? 1 : track; }
+
+    MOD_HOOK(GameManager::PlayStageMusic, CANCEL_IF)
+    bool th06_el_bgm()
+    {
+        if (!preserveMusic) return false;
+        preserveMusic = false;
+        playingStage = true;
+        return true;
+    }
+
+    MOD_HOOK(Supervisor::PlayAudio, HEAD)
+    void th06_bgm_play()
+    {
+        if (playingStage && liveGame()) THPauseMenu::singleton().el_bgm_changed = true;
+        playingStage = true;
+    }
+
+    MOD_HOOK(GameManager::DeletedCallback, MODIFY_VARIABLE, "stopMusic", 1)
+    bool th06_keep_bgm(bool stopMusic)
+    {
+        playingStage = false;
+        TH06Save::singleton().SaveSave();
+        return stopMusic && !preserveMusic;
+    }
+
+    MOD_HOOK(::Gui::ActualAddedCallback, MODIFY_VARIABLE, "showStageTitles", 1)
+    bool th06_title(bool showStageTitles) { return showStageTitles && !(thPracParam.mode && thPracParam.section); }
+
+    MOD_HOOK(GuiImpl::RunMsg, MODIFY_VARIABLE, "stagePractice", 1)
+    bool th06_preplay(bool stagePractice) { return stagePractice || (thPracParam.mode && !g_GameManager.isInReplay); }
+
+    MOD_HOOK(ResultScreen::RegisterChain, MODIFY_VARIABLE, "directReplaySave", 1)
+    bool th06_result_screen_create(bool initial)
+    {
+        bool direct = directReplaySave || initial;
+        directReplaySave = false;
+        return direct;
+    }
+
+    static void filterResume()
+    {
+        if (g_GameManager.isInReplay) return;
+        g_CurFrameInput &= ~TH_BUTTON_BOMB;
+        if (g_Gui.HasCurrentMsgIdx()) g_CurFrameInput &= ~TH_BUTTON_SHOOT;
+    }
+
+    MOD_HOOK(StageMenu::OnUpdateGameMenu, CANCEL_WITH)
+    std::optional<i32> th06_pause_menu()
+    {
+        if (!thPracParam.mode || !mutableGame()) return std::nullopt;
+        auto& pause = THPauseMenu::singleton();
+        switch (pause.PMState()) {
+        case THPauseMenu::SIGNAL_RESUME:
+            filterResume();
+            break;
+        case THPauseMenu::SIGNAL_RESTART:
+            preserveMusic = pause.el_bgm_signal;
+            pause.el_bgm_signal = false;
+            restarting = true;
+            g_Supervisor.curState = SUPERVISOR_STATE_GAMEMANAGER_RESTART;
+            break;
+        case THPauseMenu::SIGNAL_EXIT:
+            directReplaySave = true;
+            g_Supervisor.curState = SUPERVISOR_STATE_RESULTSCREEN_FROMGAME;
+            break;
+        case THPauseMenu::SIGNAL_EXIT2:
+            g_Supervisor.curState = SUPERVISOR_STATE_MAINMENU;
+            break;
+        default: return 0;
+        }
+        g_GameManager.isInGameMenu = g_GameManager.isInRetryMenu = 0;
+        return 0;
+    }
+
+    MOD_HOOK(StageMenu::OnDrawGameMenu, CANCEL_IF)
+    bool th06_pause_draw() { return thPracParam.mode && mutableGame() && g_GameManager.isInGameMenu; }
+
+    MOD_HOOK(StageMenu::OnUpdateGameMenu, TAIL)
+    void th06_unpause_prevent_desyncs() { if (!g_GameManager.isInGameMenu) filterResume(); }
+
+    MOD_HOOK(BulletManager::SpawnBulletPattern, HEAD)
+    void th06_sfx_fix()
+    {
+        if (!pendingSound) return;
+        pendingSound = false;
+        SoundIdx sound = NO_SOUND;
+        switch (thPracParam.section)
+        {
+        case TH06_ST5_BOSS2:
+        case TH06_ST5_BOSS4:
+        case TH06_ST5_BOSS5:
+        case TH06_ST5_BOSS6:
+            sound = SOUND_16;
+            break;
+        case TH06_ST6_BOSS2:
+            sound = SOUND_7;
+            break;
+        case TH06_ST6_BOSS6:
+            sound = SOUND_17;
+            break;
+        case TH06_ST6_BOSS9:
+            sound = SOUND_WTF_IS_THAT_LMAO;
+            break;
+        default:
+            break;
+        }
+        if (sound != NO_SOUND && g_EnemyManager.bosses[0] != nullptr)
+            g_EnemyManager.bosses[0]->bulletProps.sfx = sound;
+    }
+
+    MOD_HOOK(Controller::GetInput, MODIFY_RETURN, 1)
+    u16 th06_keys(u16 sampled)
+    {
+        if (THAdvOptWnd::singleton().IsOpen()) return 0;
+        if (g_Supervisor.curState != 2 || g_GameManager.isInReplay) return sampled;
+        bool keys[256]{};
+        constexpr unsigned codes[]{'Z','X',VK_SHIFT,VK_ESCAPE,VK_UP,VK_DOWN,VK_LEFT,VK_RIGHT};
+        for (unsigned i=0; i<std::size(codes); ++i) keys[codes[i]] = sampled & (1u << i);
+        GetKeyboardState_Changed(keys);
+        for (unsigned i=0; i<std::size(codes); ++i)
+            if (keys[codes[i]]) sampled |= 1u << i;
+            else sampled &= ~(1u << i);
+        return sampled;
+    }
+
+
+    MOD_HOOK(Player::AddedCallback, TAIL)
+    void th06_player_state(Player* p)
+    {
+        if (thPracParam.mode) {
+            p->playerState = PLAYER_STATE_ALIVE;
+            p->respawnTimer = 6;
+        }
+    }
+
+    MOD_HOOK(Player::Die, MODIFY_VARIABLE, "nextState", 1)
+    PlayerState th06_muteki(PlayerState nextState)
+    {
+        auto& books = TH06InGameInfo::singleton().booksInfo;
+        if (books.is_books) books.is_died = true;
+        return mutableGame() && *THOverlay::singleton().mMuteki ? PLAYER_STATE_INVULNERABLE : nextState;
+    }
+
+    MOD_HOOK(Player::OnUpdate, MODIFY_VARIABLE, "canRespawn", 1)
+    bool th06_can_respawn(bool canRespawn)
+    {
+        return canRespawn || (mutableGame() && *THOverlay::singleton().mInfLives);
+    }
+
+    MOD_HOOK(Player::OnUpdate, GUARD_DECREMENT, &GameManager::livesRemaining)
+    bool th06_inf_life()
+    {
+        return !mutableGame() || !*THOverlay::singleton().mInfLives ||
+            (g_adv_igi_options.map_inf_life_to_no_continue && g_GameManager.livesRemaining != 0);
+    }
+
+    MOD_HOOK(Player::OnUpdate, GUARD_DECREMENT, &GameManager::bombsRemaining)
+    bool th06_inf_bombs() { return !mutableGame() || !*THOverlay::singleton().mInfBombs; }
+
+    MOD_HOOK(Player::OnUpdate, MODIFY_VARIABLE, "bombPressed", 1)
+    bool th06_auto_bomb(bool bombPressed)
+    {
+        if (mutableGame() && *THOverlay::singleton().mAutoBomb) return (g_LastFrameInput & TH_BUTTON_BOMB) != 0;
+        return bombPressed;
+    }
+
+    static int deathPower = -1;
+    MOD_HOOK(Player::OnUpdate, HEAD)
+    void th06_death(Player* p)
+    {
+        deathPower = -1;
+        if (p->playerState != PLAYER_STATE_DEAD || !p->respawnTimer) return;
+        if (p->respawnTimer == 1) {
+            ++TH06InGameInfo::singleton().mMissCount;
+            if (mutableGame()) {
+                if (*THOverlay::singleton().mInfPower) deathPower = g_GameManager.currentPower;
+                FastRetry(thPracParam.mode);
+            }
+        }
+    }
+
+    MOD_HOOK(Player::OnUpdate, TAIL)
+    void th06_restore_power(Player* p)
+    {
+        if (deathPower >= 0) g_GameManager.currentPower = deathPower;
+        if (mutableGame() && p->playerState == PLAYER_STATE_DEAD && *THOverlay::singleton().mAutoBomb)
+            g_CurFrameInput = TH_BUTTON_BOMB;
+    }
+
+    MOD_HOOK(GameManager::DecreaseSubrank, CANCEL_IF)
+    bool th06_rankdown_disable(i32 amount)
+    {
+        return mutableGame() && g_adv_igi_options.th06_disable_drop_rank && (amount == 1600 || amount == 200);
+    }
+
+    MOD_HOOK(EnemyManager::OnUpdate, MODIFY_VARIABLE, "hitDamage", 1)
+    i32 th06_enemy_muteki(i32 hitDamage) { return mutableGame() && *THOverlay::singleton().mEnemyMuteki ? 0 : hitDamage; }
+
+    MOD_HOOK(EnemyManager::OnUpdate, MODIFY_VARIABLE, "timeRunning", 1)
+    bool th06_boss_time(bool timeRunning) { return timeRunning && !(mutableGame() && *THOverlay::singleton().mTimeLock); }
+
+    MOD_HOOK(EnemyManager::OnUpdate, GUARD_RECEIVER, &ZunTimer::Tick, &EnemyManager::timelineTime)
+    bool th06_time_lock(EnemyManager* mgr)
+    {
+        if (!mutableGame() || !*THOverlay::singleton().mTimeLock) return true;
+        constexpr int start[]{2008, 2588, 0, 4132, 3374};
+        constexpr int length[]{48 * 60, 32 * 60, 0, 40 * 60, 70 * 60};
+        constexpr int wait[]{4 * 60, 15 * 60, 0, 12 * 60, 5 * 60};
+        unsigned stage = g_GameManager.currentStage - 1;
+        if (stage >= std::size(start) || !start[stage] || !g_Gui.BossPresent()) return true;
+        int time = mgr->timelineTime.current;
+        if (time < start[stage] || time >= start[stage] + length[stage]) return true;
+        if (time < start[stage] + wait[stage]) mgr->timelineTime.SetCurrent(start[stage] + wait[stage]);
+        return false;
+    }
+
+    MOD_HOOK(EclManager::RunEcl, CASE, 101)
+    void th06_boss_start() { g_lock_timer = 0; }
+
+    MOD_HOOK(EclManager::RunEcl, CASE, 112)
+    void th06_boss_timer() { g_lock_timer = 0; }
+
+    MOD_HOOK(Enemy::HandleTimerCallback, BEFORE_CALL, &::Gui::SetSpellcardSeconds)
+    void th06_timer_tick() { if (g_lock_timer < INT_MAX) ++g_lock_timer; }
+
+    MOD_HOOK(EclManager::RunEcl, AFTER_MEMBER_STORE, &Enemy::upperMoveLimit, &ZunVec2::y)
+    void th06_bossmovedown(Enemy* enemy)
+    {
+        if (!mutableGame() || !THAdvOptWnd::singleton().forceBossMoveDown) return;
+        float range = enemy->upperMoveLimit.y - enemy->lowerMoveLimit.y;
+        enemy->lowerMoveLimit.y += range * g_bossMoveDownRange;
+    }
+
+    MOD_HOOK(EclManager::RunEcl, AFTER_MEMBER_STORE, &EnemyManager::spellcardInfo, &RunningSpellcardInfo::idx)
+    void th06_spell_attempt()
+    {
+        TH06Save::singleton().AddAttempt(g_EnemyManager.spellcardInfo.idx, g_GameManager.difficulty,
+                                         GameManager::CharacterShotType());
+    }
+
+    MOD_HOOK(EclManager::RunEcl, BEFORE_CALL, &::Gui::EndEnemySpellcard)
+    void th06_spell_capture()
+    {
+        const auto& spell = g_EnemyManager.spellcardInfo;
+        if (spell.isActive == 1 && spell.isCapturing)
+            TH06Save::singleton().AddCapture(spell.idx, g_GameManager.difficulty, GameManager::CharacterShotType());
+    }
+
+    MOD_HOOK(Enemy::HandleTimerCallback, BEFORE_CALL, &EclManager::CallEclSub, 0, 2)
+    void th06_timeout(Enemy& self)
+    {
+        const auto& spell = g_EnemyManager.spellcardInfo;
+        if (self.flags.isBoss && spell.isActive && (spell.idx != 1 || g_GameManager.currentStage == 1))
+            TH06Save::singleton().AddTimeOut(spell.idx, g_GameManager.difficulty, GameManager::CharacterShotType());
+    }
+
+    MOD_HOOK(EnemyManager::SpawnEnemy, HEAD)
+    void th06_books(EnemyManager& self, const ZunVec3* pos)
+    {
+        if (g_GameManager.currentStage != 4 || !pos || !self.timelineInstr || loadedScript.empty()) return;
+        auto offset = uintptr_t(self.timelineInstr) - uintptr_t(loadedScript.data());
+        auto& info = TH06InGameInfo::singleton();
+        auto& books = info.booksInfo;
+        bool count = !(thPracParam.mode && thPracParam.section == TH06_ST4_BOOKS && thPracParam.phase);
+        if (offset >= 0xcdd4 && offset <= 0xce60 && (offset - 0xcdd4) % 0x1c == 0) {
+            auto index = (offset - 0xcdd4) / 0x1c;
+            g_books_pos[index] = {pos->x, pos->y};
+            if (!index) {
+                books.is_books = true;
+                books.is_died = false;
+                books.time_books = 0;
+                books.miss_count = info.mMissCount;
+                books.bomb_count = g_GameManager.bombsUsed;
+                if (count) TH06Save::singleton().AddAttempt(TH06Save::spellid_books, g_GameManager.difficulty,
+                                                          GameManager::CharacterShotType());
+            }
+        } else if (offset == 0xce7c && books.is_books) {
+            books.is_books = false;
+            if (count && !books.is_died && books.miss_count == info.mMissCount &&
+                books.bomb_count == g_GameManager.bombsUsed)
+                TH06Save::singleton().AddCapture(TH06Save::spellid_books, g_GameManager.difficulty,
+                                                GameManager::CharacterShotType());
+        }
+    }
+
+    MOD_HOOK(ItemManager::OnUpdate, CASE, 6)
+    void th06_grey()
+    {
+        if (!g_adv_igi_options.th06_show_grey_item) return;
+        auto& info = TH06InGameInfo::singleton();
+        if (g_Player.bombInfo.isInUse) ++info.mGreyInBombCount;
+        else ++info.mGreyCount;
+    }
+
+    MOD_HOOK(Stage::OnUpdate, BEFORE_CALL, &AnmManager::SetFogColor, 0, 2)
+    void th06_bg_fix(Stage* stage) { if (RedrawWholeFrame()) stage->skyFog.color = 0; }
+
+    static bool fakeType()
+    {
+        return activeRun && thPracParam.fakeType > 0 && thPracParam.fakeType <= 4;
+    }
+
+    MOD_HOOK(EnemyEclInstr::GetVar, CANCEL_WITH)
+    std::optional<i32*> th06_fake_shot_type(EclVarId* eclVarId, EclValueType* valueType)
+    {
+        if (!fakeType() || *eclVarId != ECL_VAR_PLAYER_SHOT) return std::nullopt;
+        savedShot = thPracParam.fakeType - 1;
+        if (valueType) *valueType = ECL_VALUE_TYPE_INT;
+        return &savedShot;
+    }
+
+    MOD_HOOK(EnemyEclInstr::ExInsPatchouliShottypeSetVars, MODIFY_VARIABLE, "shot", 1)
+    i32 th06_patchouli_shot(i32 shot) { return fakeType() ? thPracParam.fakeType - 1 : shot; }
+
+    MOD_HOOK(EnemyEclInstr::ExInsFlandreFinalContextUpdate, MODIFY_VARIABLE, "enraged", 1)
+    bool th06_flandre_final(bool enraged)
+    {
+        return enraged || (thPracParam.mode && thPracParam.section == TH06_ST7_END_S10 && thPracParam.phase == 1);
+    }
+
+    static bool wallPractice()
+    {
+        return thPracParam.mode && thPracParam.stage == 5 && thPracParam.wall_prac_st6;
+    }
+
+    MOD_HOOK(EclManager::RunEcl, CASE, 57)
+    void th06_wall_boss(Enemy* enemy)
+    {
+        if (wallPractice() && thPracParam.section == TH06_ST6_BOSS9) {
+            g_last_boss_x = enemy->position.x;
+            g_last_boss_y = enemy->position.y;
+        }
+    }
+
+    static float wallX, wallY;
+    MOD_HOOK(EnemyEclInstr::ExInsStage6Func9, HEAD)
+    void th06_wall_position(Enemy* enemy)
+    {
+        wallX = enemy->position.x;
+        wallY = enemy->position.y;
+    }
+
+    MOD_HOOK(EnemyEclInstr::ExInsStage6Func9, MODIFY_VARIABLE, "randomAngleModifier", 1)
+    float th06_wall_angle(float randomAngleModifier)
+    {
+        int section = thPracParam.section;
+        if (!wallPractice() || (section != TH06_ST6_BOSS6 && section != TH06_ST6_BOSS9)) return randomAngleModifier;
+        return WallAngle(section, wallX, wallY, g_Player.positionCenter.x,
+            g_Player.positionCenter.y, g_last_boss_x, g_last_boss_y, g_BulletManager.bullets,
+            [] { return float(double(g_Rng.GetRandomU32()) / 4294967296.0); });
+    }
+
+    MOD_HOOK(EnemyEclInstr::Stage6AccelerationAngle, HEAD)
+    void th06_wall_bullet(float x, float y)
+    {
+        wallX = x;
+        wallY = y;
+    }
+
+    MOD_HOOK(EnemyEclInstr::Stage6AccelerationAngle, MODIFY_RETURN, 1)
+    float th06_wall_snipe(float angle)
+    {
+        if (!wallPractice() || thPracParam.section != TH06_ST6_BOSS9 ||
+            (thPracParam.snipeN <= 0 && thPracParam.snipeF <= 0)) return angle;
+        return WallSnipe(angle, wallX, wallY, g_Player.positionCenter.x, g_Player.positionCenter.y,
+                         thPracParam.snipeN, thPracParam.snipeF);
+    }
+
+}
+}
+#else
     static float MInterpolation(float t, float a, float b)
     {
         if (t < 0.0f) {
@@ -3919,7 +5064,7 @@ namespace TH06 {
         })
     HOOKSET_ENDDEF()
 
-     static __declspec(noinline) void THGuiCreate()
+     static THPRAC_NOINLINE void THGuiCreate()
      {
          if (ImGui::GetCurrentContext()) {
              return;
@@ -3983,3 +5128,4 @@ void TH06Init()
 }
 
 }
+#endif

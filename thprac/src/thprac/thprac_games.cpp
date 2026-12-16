@@ -7,7 +7,7 @@
 #include "backends/imgui_impl_opengl3.h"
 #include <eagler/presentation/SdlGameViewport.hpp>
 #endif
-#if !defined(THPRAC_DRAW_DATA) || defined(THPRAC_DRAW_TEXTURES)
+#if !defined(THPRAC_DRAW_DATA) || (defined(THPRAC_DRAW_TEXTURES) && !defined(THPRAC_BACKEND_TEXTURES))
 #include "third_party/stb_image.h"
 #endif
 #include "thprac_utils.h"
@@ -189,7 +189,7 @@ HANDLE thcrap_tsa_dll;
 
 #pragma endregion
 
-#elif !defined(THPRAC_DRAW_DATA) || defined(THPRAC_DRAW_TEXTURES)
+#elif !defined(THPRAC_DRAW_DATA) || (defined(THPRAC_DRAW_TEXTURES) && !defined(THPRAC_BACKEND_TEXTURES))
 ImTextureID ReadImage(const char* fileName, const unsigned char* srcData, size_t srcSz, ImVec2* sizeOut)
 {
 #ifndef THPRAC_DRAW_TEXTURES

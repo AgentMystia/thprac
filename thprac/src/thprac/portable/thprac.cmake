@@ -46,6 +46,10 @@ function(eagler_practice target core game)
         string(JSON textures ERROR_VARIABLE no_textures GET "${manifest}" games ${game} textures)
         if(textures)
             list(APPEND defines THPRAC_DRAW_TEXTURES=1)
+            string(JSON owns_textures ERROR_VARIABLE no_owner GET "${manifest}" games ${game} backendTextures)
+            if(owns_textures)
+                list(APPEND defines THPRAC_BACKEND_TEXTURES=1)
+            endif()
         endif()
         string(JSON small ERROR_VARIABLE no_size GET "${manifest}" games ${game} logical640)
         if(small)
@@ -126,6 +130,12 @@ function(eagler_practice target core game)
     set(bind "${Python3_EXECUTABLE}" -B "${hooks}/bind.py" "${binder}")
     set(dependencies "${hooks}/bind.py" "${hooks}/hooks.hpp" "${plan}" "${binder}")
     set(platform "${purple}/portable/sdl.hpp")
+    set(binding_headers)
+    string(JSON binding_header ERROR_VARIABLE no_header GET "${manifest}" games ${game} bindingHeader)
+    if(NOT no_header)
+        list(APPEND binding_headers --header "${purple}/${binding_header}")
+        list(APPEND dependencies "${purple}/${binding_header}")
+    endif()
     foreach(group game host native)
         string(JSON count LENGTH "${manifest}" games ${game} ${group})
         if(count EQUAL 0)
@@ -143,7 +153,7 @@ function(eagler_practice target core game)
             list(APPEND arguments --host "${source}")
             add_custom_command(OUTPUT "${bound}"
                 COMMAND ${bind} "${source}" "${bound}" --cxx "${CMAKE_CXX_COMPILER}"
-                    --header "${platform}" --header "${header}" --header "${index}"
+                    --header "${platform}" --header "${header}" ${binding_headers} --header "${index}"
                     --gate ::THPrac::Sdl::enabled --depfile "${bound}.d" ${flags}
                 DEPENDS ${dependencies} "${index}" "${platform}" "${header}" "${source}"
                 DEPFILE "${bound}.d" COMMAND_EXPAND_LISTS VERBATIM)
