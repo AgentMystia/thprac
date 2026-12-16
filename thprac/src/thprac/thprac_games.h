@@ -168,6 +168,10 @@ void GameGuiRender(game_gui_impl impl);
 #pragma region Advanced Options Menu
 
 struct adv_opt_ctx {
+#ifdef THPRAC_PORTABLE
+    bool refreshSpeed = false;
+    bool freeSpeed = false;
+#endif
     int fps_status = 0;
     int fps = 60;
     double fps_dbl = 1.0 / 60.0;
@@ -610,6 +614,13 @@ public:
     VFile() = default;
 #ifdef THPRAC_PORTABLE
     bool valid = true;
+    struct WriteRange {
+        uint8_t* file;
+        size_t offset, length;
+        bool field;
+    };
+    std::vector<WriteRange>* writes = nullptr;
+    bool writingField = false;
 #endif
 
     void SetFile(void* buffer, size_t size)
@@ -675,7 +686,13 @@ public:
 #endif
     {
         SetPos(data.first);
+#ifdef THPRAC_PORTABLE
+        writingField = true;
+#endif
         operator<<(data.second);
+#ifdef THPRAC_PORTABLE
+        writingField = false;
+#endif
         return *this;
     }
 #ifndef THPRAC_PORTABLE

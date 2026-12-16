@@ -345,7 +345,7 @@ bool GameGuiInit(Gui::ingame_input_gen_t input_gen, intptr_t reg1, intptr_t reg2
         Gui::LocaleCreateFont(io.DisplaySize.x * 0.025f);
     }
 #else
-#ifdef THPRAC_DRAW_DATA
+#if defined(THPRAC_DRAW_DATA) && !defined(THPRAC_640X480)
     io.DisplaySize = { 1280.0f, 960.0f };
 #else
     io.DisplaySize = { 640.0f, 480.0f };
@@ -1130,6 +1130,13 @@ bool GameFPSOpt(adv_opt_ctx& ctx, bool replay)
     bool clickedApply = false;
     const char* fpsMultiplierStr;
 
+#ifdef THPRAC_PORTABLE
+    if (ctx.refreshSpeed) {
+        ctx.refreshSpeed = false;
+        fps = fpsMultiplier = 0;
+        canFpsChangeFreely = ctx.freeSpeed;
+    }
+#endif
     if (fps == 0) {
         if (ctx.fps_status == 1) {
             fpsStatic = fps = 60;
@@ -1269,6 +1276,9 @@ bool GameFPSOpt(adv_opt_ctx& ctx, bool replay)
     BGMPitchChanger();
 #endif
 
+#ifdef THPRAC_PORTABLE
+    if (clickedApply) ctx.freeSpeed = canFpsChangeFreely;
+#endif
     return clickedApply;
 }
 
@@ -1860,6 +1870,7 @@ void VFile::Write(const char* data)
 void VFile::Write(const void* data, size_t length)
 {
     if (!CanTransfer(data, length)) return;
+    if (writes) writes->push_back({mBuffer, mPos, length, writingField});
     std::memmove(mBuffer + mPos, data, length);
     mPos += length;
 }

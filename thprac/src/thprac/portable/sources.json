@@ -211,6 +211,20 @@
         "src/game",
         "portable/sdl"
       ],
+      "drawData": true,
+      "textures": true
+    },
+    "th128": {
+      "game": {
+        "src/game/StageWorld": "src/game/StageWorld",
+        "src/game/PlayerHitHost": "src/game/PlayerHitHost"
+      },
+      "host": {},
+      "web": {},
+      "native": {},
+      "includes": [
+        "src"
+      ],
       "drawData": true
     }
   }
