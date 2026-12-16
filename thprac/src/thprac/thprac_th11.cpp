@@ -1,4 +1,11 @@
 ﻿#include "thprac_games.h"
+#ifdef THPRAC_PORTABLE
+#include "thprac_version.h"
+#include <cstdio>
+#include <rapidjson/document.h>
+#include <rapidjson/stringbuffer.h>
+#include <rapidjson/writer.h>
+#endif
 #include "thprac_utils.h"
 #include <format>
 #include "thprac_res.h"
@@ -152,7 +159,9 @@ namespace TH11 {
             *mPower = 80;
             *mMode = 1;
             *mValue = 50000;
+#ifndef THPRAC_PORTABLE
             *mSpellCategory = globals->chara * 3 + globals->subshot;
+#endif
 
             SetFade(0.8f, 0.1f);
             SetStyle(ImGuiStyleVar_WindowRounding, 0.0f);
@@ -162,7 +171,11 @@ namespace TH11 {
         SINGLETON(THGuiPrac)
     public:
 
-        __declspec(noinline) void State(int state)
+#ifdef THPRAC_PORTABLE
+        THPRAC_NOINLINE void State(int state, int difficulty, int character, int shot)
+#else
+        THPRAC_NOINLINE void State(int state)
+#endif
         {
             uint32_t mainShot;
             uint32_t subShot;
@@ -171,9 +184,17 @@ namespace TH11 {
             case 0:
                 break;
             case 1:
+#ifdef THPRAC_PORTABLE
+                mDiffculty = difficulty;
+                mainShot = character;
+                subShot = shot;
+                mPlayerType = character * 3 + shot;
+                *mSpellCategory = mPlayerType;
+#else
                 mDiffculty = *((int32_t*)0x4a5720);
                 mainShot = GetMemContent(0x4a8ecc, 0x38);
                 subShot = GetMemContent(0x4a8ecc, 0x3c);
+#endif
                 if (mainShot == 1 && subShot == 0) {
                     if (!isMarisaA) {
                         mPower.SetBound(0, 96);
@@ -281,7 +302,11 @@ namespace TH11 {
         void PracticeMenu()
         {
             static int32_t last_player_type = 0;
+#ifdef THPRAC_PORTABLE
+            int32_t player_type = mPlayerType;
+#else
             int32_t player_type = globals->chara * 3 + globals->subshot;
+#endif
             mMode();
             if (player_type != last_player_type) {
                 last_player_type = player_type;
@@ -313,7 +338,7 @@ namespace TH11 {
                     }
                     if (section == 10000 + 5 * 100 + 4) {
                         static char desc[1024];
-                        sprintf_s(desc, S(TH_11_WAVE_PASSED_DESC), 0, 25, 25, 40);
+                        std::snprintf(desc, sizeof(desc), S(TH_11_WAVE_PASSED_DESC), 0, 25, 25, 40);
                         HelpMarker(desc);
                         ImGui::SameLine();
                         mWavePassed();
@@ -335,7 +360,11 @@ namespace TH11 {
                 mValue.RoundDown(10);
                 mScore();
                 mScore.RoundDown(10);
+#ifdef THPRAC_PORTABLE
+                if (mPlayerType == 4) {
+#else
                 if (globals->chara == 1 && globals->subshot == 1) {
+#endif
                     mMarisaBFormation();
                 }
             }
@@ -400,12 +429,12 @@ namespace TH11 {
             case 1: // Chapter
                 mChapter.SetBound(1, chapterCounts[0] + chapterCounts[1]);
 
-                if (chapterCounts[1] == 0 && chapterCounts[2] != 0) {
-                    sprintf_s(chapterStr, S(TH_STAGE_PORTION_N), *mChapter);
+                if (chapterCounts[1] == 0 && chapterCounts[0] != 0) {
+                    std::snprintf(chapterStr, sizeof(chapterStr), S(TH_STAGE_PORTION_N), *mChapter);
                 } else if (*mChapter <= chapterCounts[0]) {
-                    sprintf_s(chapterStr, S(TH_STAGE_PORTION_1), *mChapter);
+                    std::snprintf(chapterStr, sizeof(chapterStr), S(TH_STAGE_PORTION_1), *mChapter);
                 } else {
-                    sprintf_s(chapterStr, S(TH_STAGE_PORTION_2), *mChapter - chapterCounts[0]);
+                    std::snprintf(chapterStr, sizeof(chapterStr), S(TH_STAGE_PORTION_2), *mChapter - chapterCounts[0]);
                 };
 
                 mChapter(chapterStr);
@@ -472,6 +501,7 @@ namespace TH11 {
 
         float mStep = 10.0;
         int mDiffculty = 0;
+        int mPlayerType = 0;
         bool isMarisaA = false;
     };
     class THGuiRep : public Gui::GameGuiWnd {

@@ -1,4 +1,11 @@
 ﻿#include "thprac_games.h"
+#ifdef THPRAC_PORTABLE
+#include "thprac_version.h"
+#include <cstdio>
+#include <rapidjson/document.h>
+#include <rapidjson/stringbuffer.h>
+#include <rapidjson/writer.h>
+#endif
 #include "thprac_utils.h"
 #include <format>
 #include "thprac_th08_rsqrt.h"
@@ -441,7 +448,11 @@ namespace TH08 {
         SINGLETON(THGuiPrac)
     public:
 
-        __declspec(noinline) void State(int state)
+#ifdef THPRAC_PORTABLE
+        THPRAC_NOINLINE void State(int state, int difficulty, int shot)
+#else
+        THPRAC_NOINLINE void State(int state)
+#endif
         {
             int gaugeType = 0;
             switch (state) {
@@ -450,8 +461,13 @@ namespace TH08 {
             case 1:
                 SetFade(0.8f, 0.1f);
                 Open();
+#ifdef THPRAC_PORTABLE
+                mDiffculty = difficulty;
+                switch (shot) {
+#else
                 mDiffculty = (int)(*((int8_t*)0x17ce891));
                 switch (*((int8_t*)0x164d0b1)) {
+#endif
                 case 2: // scarlet team
                     mGauge.SetBound(-10000, 10000);
                     gaugeType = -1;
@@ -632,7 +648,7 @@ namespace TH08 {
 
                 char temp_str[256];
                 float gauge_f = (float)*mGauge / 100.0f;
-                sprintf_s(temp_str, "%3.2f%%%%", gauge_f);
+                std::snprintf(temp_str, sizeof(temp_str), "%3.2f%%%%", gauge_f);
                 mGauge(temp_str);
 
                 mScore();
@@ -646,9 +662,9 @@ namespace TH08 {
 
                 auto night = *mNight;
                 if (night < 2)
-                    sprintf_s(temp_str, "11:%s", night % 2 ? "30" : "00");
+                    std::snprintf(temp_str, sizeof(temp_str), "11:%s", night % 2 ? "30" : "00");
                 else
-                    sprintf_s(temp_str, "%02d:%s", (night - 2) / 2, night % 2 ? "30" : "00");
+                    std::snprintf(temp_str, sizeof(temp_str), "%02d:%s", (night - 2) / 2, night % 2 ? "30" : "00");
                 mNight(temp_str);
 
                 if (CheckIfBoss()) {
@@ -722,11 +738,11 @@ namespace TH08 {
                 mChapter.SetBound(1, chapterCounts[0] + chapterCounts[1]);
 
                 if (chapterCounts[1] == 0) {
-                    sprintf_s(chapterStr, S(TH_STAGE_PORTION_N), *mChapter);
+                    std::snprintf(chapterStr, sizeof(chapterStr), S(TH_STAGE_PORTION_N), *mChapter);
                 } else if (*mChapter <= chapterCounts[0]) {
-                    sprintf_s(chapterStr, S(TH_STAGE_PORTION_1), *mChapter);
+                    std::snprintf(chapterStr, sizeof(chapterStr), S(TH_STAGE_PORTION_1), *mChapter);
                 } else {
-                    sprintf_s(chapterStr, S(TH_STAGE_PORTION_2), *mChapter - chapterCounts[0]);
+                    std::snprintf(chapterStr, sizeof(chapterStr), S(TH_STAGE_PORTION_2), *mChapter - chapterCounts[0]);
                 };
                 mChapter(chapterStr);
                 if ((*mStage == 3 && *mChapter == 5) || (*mStage == 4 && *mChapter == 5)){

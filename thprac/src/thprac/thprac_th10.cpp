@@ -1,4 +1,11 @@
 ﻿#include "thprac_games.h"
+#ifdef THPRAC_PORTABLE
+#include "thprac_version.h"
+#include <cstdio>
+#include <rapidjson/document.h>
+#include <rapidjson/stringbuffer.h>
+#include <rapidjson/writer.h>
+#endif
 #include "thprac_utils.h"
 #include <format>
 
@@ -138,14 +145,22 @@ namespace TH10 {
         SINGLETON(THGuiPrac)
     public:
 
-        __declspec(noinline) void State(int state)
+#ifdef THPRAC_PORTABLE
+        THPRAC_NOINLINE void State(int state, int difficulty)
+#else
+        THPRAC_NOINLINE void State(int state)
+#endif
         {
             static int diff_prev = -1;
             switch (state) {
             case 0:
                 break;
             case 1:
+#ifdef THPRAC_PORTABLE
+                mDiffculty = difficulty;
+#else
                 mDiffculty = *((int32_t*)0x474c74);
+#endif
                 SetFade(0.8f, 0.1f);
                 Open();
                 thPracParam.Reset();
@@ -329,12 +344,12 @@ namespace TH10 {
             case 1: // Chapter
                 mChapter.SetBound(1, chapterCounts[0] + chapterCounts[1]);
 
-                if (chapterCounts[1] == 0 && chapterCounts[2] != 0) {
-                    sprintf_s(chapterStr, S(TH_STAGE_PORTION_N), *mChapter);
+                if (chapterCounts[1] == 0 && chapterCounts[0] != 0) {
+                    std::snprintf(chapterStr, sizeof(chapterStr), S(TH_STAGE_PORTION_N), *mChapter);
                 } else if (*mChapter <= chapterCounts[0]) {
-                    sprintf_s(chapterStr, S(TH_STAGE_PORTION_1), *mChapter);
+                    std::snprintf(chapterStr, sizeof(chapterStr), S(TH_STAGE_PORTION_1), *mChapter);
                 } else {
-                    sprintf_s(chapterStr, S(TH_STAGE_PORTION_2), *mChapter - chapterCounts[0]);
+                    std::snprintf(chapterStr, sizeof(chapterStr), S(TH_STAGE_PORTION_2), *mChapter - chapterCounts[0]);
                 };
 
                 mChapter(chapterStr);

@@ -1,4 +1,12 @@
 ﻿#include "thprac_games.h"
+#ifdef THPRAC_PORTABLE
+#include "thprac_version.h"
+#include <cstdio>
+#include <rapidjson/document.h>
+#include <rapidjson/stringbuffer.h>
+#include <rapidjson/writer.h>
+#include <SDL3/SDL_messagebox.h>
+#endif
 #include "thprac_utils.h"
 #include <numbers>
 #include <format>
@@ -205,7 +213,7 @@ namespace TH17 {
             }
 
             CreateJson();
-            jalloc; // Dummy usage to silence C4189
+            (void)jalloc;
             ReturnJson();
         }
     };
@@ -228,13 +236,21 @@ namespace TH17 {
         SINGLETON(THGuiPrac)
     public:
 
-        __declspec(noinline) void State(int state)
+#ifdef THPRAC_PORTABLE
+        THPRAC_NOINLINE void State(int state, int difficulty)
+#else
+        THPRAC_NOINLINE void State(int state)
+#endif
         {
             switch (state) {
             case 0:
                 break;
             case 1:
+#ifdef THPRAC_PORTABLE
+                mDifficulty = difficulty;
+#else
                 mDifficulty = *((int32_t*)0x4b2b28);
+#endif
                 SetFade(0.8f, 0.1f);
                 Open();
                 thPracParam.Reset();
@@ -495,14 +511,14 @@ namespace TH17 {
                     *mKeikiFinalP4Offset = timelockCycleOffsets[2];
                 }
                 if (ImGui::IsItemHovered())
-                    ImGui::SetTooltip(S(TH17_ID_TD_CFG_HINT));
+                    ImGui::SetTooltip("%s", S(TH17_ID_TD_CFG_HINT));
                 ImGui::SameLine();
 
                 if (ImGui::Button(S(TH_PASTE_CFG_CODE))) {
                     const char* clipboardText = GetTrimmedClipboardText<24>();
 
                     if (ValidateConfigCode(clipboardText, 24)) {
-                        uint64_t hi, lo;
+                        unsigned long long hi, lo;
                         sscanf(clipboardText, "%16llX%8llX", &hi, &lo);
 
                         const int32_t offsetP2 = (int32_t)(hi >> 32);
@@ -521,11 +537,16 @@ namespace TH17 {
                             *mPhase = 1;
 
                     } else {
+#ifdef THPRAC_PORTABLE
+                        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, S(TH17_ID_CFG_PASTE_ERROR_TITLE),
+                                                 S(TH17_ID_CFG_PASTE_ERROR), nullptr);
+#else
                         MsgBox(MB_ICONERROR | MB_OK, S(TH17_ID_CFG_PASTE_ERROR_TITLE), S(TH17_ID_CFG_PASTE_ERROR), nullptr, *(HWND*)WINDOW_PTR);
+#endif
                     }
                 }
                 if (ImGui::IsItemHovered())
-                    ImGui::SetTooltip(S(TH_PASTE_CFG_CODE_HINT));
+                    ImGui::SetTooltip("%s", S(TH_PASTE_CFG_CODE_HINT));
                 ImGui::SameLine();
                 HelpMarker(S(TH17_ID_CFG_CODE_DESC));
 
@@ -543,11 +564,11 @@ namespace TH17 {
                 mChapter.SetBound(1, chapterCounts[0] + chapterCounts[1]);
 
                 if (chapterCounts[1] == 0 && chapterCounts[0] != 0) {
-                    sprintf_s(chapterStr, S(TH_STAGE_PORTION_N), *mChapter);
+                    std::snprintf(chapterStr, sizeof(chapterStr), S(TH_STAGE_PORTION_N), *mChapter);
                 } else if (*mChapter <= chapterCounts[0]) {
-                    sprintf_s(chapterStr, S(TH_STAGE_PORTION_1), *mChapter);
+                    std::snprintf(chapterStr, sizeof(chapterStr), S(TH_STAGE_PORTION_1), *mChapter);
                 } else {
-                    sprintf_s(chapterStr, S(TH_STAGE_PORTION_2), *mChapter - chapterCounts[0]);
+                    std::snprintf(chapterStr, sizeof(chapterStr), S(TH_STAGE_PORTION_2), *mChapter - chapterCounts[0]);
                 };
 
                 mChapter(chapterStr);

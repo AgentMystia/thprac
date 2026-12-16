@@ -566,7 +566,6 @@ bool ReadReplayNumber(T& target, const Value& value)
 
 #pragma endregion
 
-#ifndef THPRAC_PORTABLE
 #pragma region Config Codes
 
 template <size_t maxLen = 12>
@@ -592,8 +591,6 @@ const char* GetTrimmedClipboardText()
 
 bool ValidateConfigCode(const char* input, size_t length = 12);
 #pragma endregion
-
-#endif
 
 #pragma region Virtual File System
 class VFile {

@@ -1,4 +1,12 @@
 ﻿#include "thprac_games.h"
+#ifdef THPRAC_PORTABLE
+#include "thprac_version.h"
+#include <cstdio>
+#include <rapidjson/document.h>
+#include <rapidjson/stringbuffer.h>
+#include <rapidjson/writer.h>
+#include "SessionState.hpp"
+#endif
 #include "thprac_utils.h"
 #include <format>
 
@@ -134,15 +142,25 @@ namespace TH13 {
         SINGLETON(THGuiPrac)
     public:
 
-        __declspec(noinline) void State(int state)
+#ifdef THPRAC_PORTABLE
+        THPRAC_NOINLINE void State(int state, int& difficulty)
+#else
+        THPRAC_NOINLINE void State(int state)
+#endif
         {
             switch (state) {
             case 0:
                 break;
             case 1:
+#ifdef THPRAC_PORTABLE
+                mDiffculty = difficulty;
+                if (mDiffculty == 5)
+                    difficulty = mDiffculty = (*mStage == 7) ? 4 : 3;
+#else
                 mDiffculty = *((int32_t*)0x4be7c4);
                 if (mDiffculty == 5)
                     *((int32_t*)0x4be7c4) = mDiffculty = (*mStage == 7) ? 4:3;
+#endif
                 SetFade(0.8f, 0.1f);
                 Open();
                 thPracParam.Reset();
@@ -254,7 +272,11 @@ namespace TH13 {
 
                 mLife();
                 if (mExtend())
+#ifdef THPRAC_PORTABLE
+                    mLifeFragment.SetBound(0, th13::life_piece_threshold(*mExtend) - 1);
+#else
                     mLifeFragment.SetBound(0, ((int*)0x4bb994)[*mExtend] - 1);
+#endif
                 mLifeFragment();
                 mBomb();
                 mBombFragment();
@@ -339,11 +361,11 @@ namespace TH13 {
                 mChapter.SetBound(1, chapterCounts[0] + chapterCounts[1]);
 
                 if (chapterCounts[1] == 0 && chapterCounts[0] != 0) {
-                    sprintf_s(chapterStr, S(TH_STAGE_PORTION_N), *mChapter);
+                    std::snprintf(chapterStr, sizeof(chapterStr), S(TH_STAGE_PORTION_N), *mChapter);
                 } else if (*mChapter <= chapterCounts[0]) {
-                    sprintf_s(chapterStr, S(TH_STAGE_PORTION_1), *mChapter);
+                    std::snprintf(chapterStr, sizeof(chapterStr), S(TH_STAGE_PORTION_1), *mChapter);
                 } else {
-                    sprintf_s(chapterStr, S(TH_STAGE_PORTION_2), *mChapter - chapterCounts[0]);
+                    std::snprintf(chapterStr, sizeof(chapterStr), S(TH_STAGE_PORTION_2), *mChapter - chapterCounts[0]);
                 };
 
                 mChapter(chapterStr);

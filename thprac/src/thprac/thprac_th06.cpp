@@ -1,4 +1,13 @@
 ﻿#include "thprac_games.h"
+#ifdef THPRAC_PORTABLE
+#include "thprac_version.h"
+#include <cstdio>
+#include <random>
+#include <SDL3/SDL_timer.h>
+#include <rapidjson/document.h>
+#include <rapidjson/stringbuffer.h>
+#include <rapidjson/writer.h>
+#endif
 #include "thprac_games_dx8.h"
 
 #include "thprac_utils.h"
@@ -529,7 +538,11 @@ namespace TH06 {
         SINGLETON(THGuiPrac)
     public:
 
-        __declspec(noinline) void State(int state)
+#ifdef THPRAC_PORTABLE
+        THPRAC_NOINLINE void State(int state, int difficulty, int character, int shot)
+#else
+        THPRAC_NOINLINE void State(int state)
+#endif
         {
             switch (state) {
             case 0:
@@ -537,8 +550,13 @@ namespace TH06 {
             case 1:
                 SetFade(0.8f, 0.1f);
                 Open();
+#ifdef THPRAC_PORTABLE
+                mDiffculty = difficulty;
+                mShotType = character * 2 + shot;
+#else
                 mDiffculty = (int)(*((int8_t*)0x69bcb0));
                 mShotType = (int)(*((int8_t*)0x69d4bd) * 2) + *((int8_t*)0x69d4be);
+#endif
                 break;
             case 2:
                 break;
@@ -679,7 +697,11 @@ namespace TH06 {
                         *mBookX1 = temp;
                     }
                     if (ImGui::Button(S(TH_BOOK_RANDX))) {
+#ifdef THPRAC_PORTABLE
+                        static std::default_random_engine rand_engine(SDL_GetTicks());
+#else
                         static std::default_random_engine rand_engine(timeGetTime());
+#endif
                         static std::uniform_int_distribution<int32_t> rand_value(-192, 192);
                         *mBookX1 = rand_value(rand_engine);
                         *mBookX2 = rand_value(rand_engine);
@@ -713,10 +735,10 @@ namespace TH06 {
                         auto text = ImGui::GetClipboardText();
                         if (text){
                             int n = 0;
-                            while (isspace(text[n]) && text[n+1] != 0)
+                            while (isspace(static_cast<unsigned char>(text[n])) && text[n+1] != 0)
                                 n++;
                             // trim
-                            if (text && sscanf_s(text + n, "(%d,%d),(%d,%d),(%d,%d),(%d,%d),(%d,%d),(%d,%d)", &xs[0], &ys[0], &xs[1], &ys[1], &xs[2], &ys[2], &xs[3], &ys[3], &xs[4], &ys[4], &xs[5], &ys[5])==12) {
+                            if (text && std::sscanf(text + n, "(%d,%d),(%d,%d),(%d,%d),(%d,%d),(%d,%d),(%d,%d)", &xs[0], &ys[0], &xs[1], &ys[1], &xs[2], &ys[2], &xs[3], &ys[3], &xs[4], &ys[4], &xs[5], &ys[5])==12) {
                                 *mBookX1 = xs[0], *mBookY1 = ys[0],
                                 *mBookX2 = xs[1], *mBookY2 = ys[1],
                                 *mBookX3 = xs[2], *mBookY3 = ys[2],
@@ -878,11 +900,11 @@ namespace TH06 {
                 mChapter.SetBound(1, chapterCounts[0] + chapterCounts[1]);
 
                 if (chapterCounts[1] == 0) {
-                    sprintf_s(chapterStr, S(TH_STAGE_PORTION_N), *mChapter);
+                    std::snprintf(chapterStr, sizeof(chapterStr), S(TH_STAGE_PORTION_N), *mChapter);
                 } else if (*mChapter <= chapterCounts[0]) {
-                    sprintf_s(chapterStr, S(TH_STAGE_PORTION_1), *mChapter);
+                    std::snprintf(chapterStr, sizeof(chapterStr), S(TH_STAGE_PORTION_1), *mChapter);
                 } else {
-                    sprintf_s(chapterStr, S(TH_STAGE_PORTION_2), *mChapter - chapterCounts[0]);
+                    std::snprintf(chapterStr, sizeof(chapterStr), S(TH_STAGE_PORTION_2), *mChapter - chapterCounts[0]);
                 };
 
                 mChapter(chapterStr);

@@ -2027,6 +2027,8 @@ bool GameState_Assert(bool cond)
 }
 #pragma endregion
 
+#endif
+
 #pragma region Config Codes
 
 bool ValidateConfigCode(const char* input, size_t length)
@@ -2048,5 +2050,4 @@ bool ValidateConfigCode(const char* input, size_t length)
 
 #pragma endregion
 
-#endif
 }

@@ -1,4 +1,11 @@
 ﻿#include "thprac_games.h"
+#ifdef THPRAC_PORTABLE
+#include "thprac_version.h"
+#include <cstdio>
+#include <rapidjson/document.h>
+#include <rapidjson/stringbuffer.h>
+#include <rapidjson/writer.h>
+#endif
 #include "thprac_utils.h"
 #include <format>
 
@@ -216,13 +223,21 @@ namespace TH12 {
         SINGLETON(THGuiPrac)
     public:
 
-        __declspec(noinline) void State(int state)
+#ifdef THPRAC_PORTABLE
+        THPRAC_NOINLINE void State(int state, int difficulty)
+#else
+        THPRAC_NOINLINE void State(int state)
+#endif
         {
             switch (state) {
             case 0:
                 break;
             case 1:
+#ifdef THPRAC_PORTABLE
+                mDiffculty = difficulty;
+#else
                 mDiffculty = *((int32_t*)0x4aebd0);
+#endif
                 SetFade(0.8f, 0.1f);
                 Open();
                 thPracParam.Reset();
@@ -350,7 +365,7 @@ namespace TH12 {
                     char ch[20];
                     if (*mSpPhaseA) {
                         mSpPhase1("%1.3f");
-                        sprintf_s(ch, "%1.3f (%1.3f)", *mSpPhase2, *mSpPhase2 / 1.256637f);
+                        std::snprintf(ch, sizeof(ch), "%1.3f (%1.3f)", *mSpPhase2, *mSpPhase2 / 1.256637f);
                         mSpPhase2(ch);
                         if (ImGui::Button("+1/6##A")){
                             *mSpPhase2 += 0.2094395f;
@@ -364,7 +379,7 @@ namespace TH12 {
                     }
                     if (*mSpPhaseB) {
                         mSpPhase3("%1.3f");
-                        sprintf_s(ch, "%1.3f (%1.3f)", *mSpPhase4, * mSpPhase4 / 1.256637f);
+                        std::snprintf(ch, sizeof(ch), "%1.3f (%1.3f)", *mSpPhase4, * mSpPhase4 / 1.256637f);
                         mSpPhase4(ch);
                         if (ImGui::Button("+1/6##B")) {
                             *mSpPhase4 += 0.2094395f;
@@ -380,11 +395,11 @@ namespace TH12 {
                         auto text = ImGui::GetClipboardText();
                         if (text) {
                             int n = 0;
-                            while (isspace(text[n]) && text[n + 1] != 0)
+                            while (isspace(static_cast<unsigned char>(text[n])) && text[n + 1] != 0)
                                 n++;
                             // trim
                             float a, b, c, d;
-                            if (text && sscanf_s(text + n, "(%f,%f,%f,%f)", &a,&b,&c,&d)==4) {
+                            if (text && std::sscanf(text + n, "(%f,%f,%f,%f)", &a,&b,&c,&d)==4) {
                                 *mSpPhase1 = a;
                                 *mSpPhase2 = b;
                                 *mSpPhase3 = c;
@@ -469,11 +484,11 @@ namespace TH12 {
                 mChapter.SetBound(1, chapterCounts[0] + chapterCounts[1]);
 
                 if (chapterCounts[1] == 0 && chapterCounts[0] != 0) {
-                    sprintf_s(chapterStr, S(TH_STAGE_PORTION_N), *mChapter);
+                    std::snprintf(chapterStr, sizeof(chapterStr), S(TH_STAGE_PORTION_N), *mChapter);
                 } else if (*mChapter <= chapterCounts[0]) {
-                    sprintf_s(chapterStr, S(TH_STAGE_PORTION_1), *mChapter);
+                    std::snprintf(chapterStr, sizeof(chapterStr), S(TH_STAGE_PORTION_1), *mChapter);
                 } else {
-                    sprintf_s(chapterStr, S(TH_STAGE_PORTION_2), *mChapter - chapterCounts[0]);
+                    std::snprintf(chapterStr, sizeof(chapterStr), S(TH_STAGE_PORTION_2), *mChapter - chapterCounts[0]);
                 };
 
                 mChapter(chapterStr);
