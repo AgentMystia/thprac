@@ -1,9 +1,6 @@
 #ifdef THPRAC_PORTABLE
 #include <format>
 #include "thprac_games.h"
-#ifndef THPRAC_DRAW_TEXTURES
-#include "Renderer.hpp"
-#endif
 #else
 #include "thprac_games_dx9.h"
 #include "thprac_games_hooks.h"
@@ -38,12 +35,7 @@ namespace SSS {
     {
         auto& opt=g_blind_view_opt;
         if (opt.blind_texture) {
-#ifdef THPRAC_DRAW_TEXTURES
             ReleaseImage(opt.blind_texture);
-#else
-            if (auto* renderer = touhou::sdl::current())
-                renderer->release_imgui_texture(uint32_t(reinterpret_cast<uintptr_t>(opt.blind_texture)));
-#endif
             opt.blind_texture=nullptr;
         }
         opt.is_texture_failed=false;

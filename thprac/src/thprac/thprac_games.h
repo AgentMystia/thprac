@@ -31,8 +31,8 @@ namespace THPrac {
         unsigned char* pixels;
         unsigned serial;
     };
-    void ReleaseImage(ImTextureID texture);
 #endif
+    void ReleaseImage(ImTextureID texture);
     ImTextureID ReadImage(const char* fileName, const unsigned char* srcData, size_t srcSz, ImVec2* sizeOut = nullptr);
     void ReleaseCursor();
 #else

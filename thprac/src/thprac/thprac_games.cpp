@@ -190,6 +190,51 @@ HANDLE thcrap_tsa_dll;
 #pragma endregion
 
 #elif !defined(THPRAC_DRAW_DATA) || (defined(THPRAC_DRAW_TEXTURES) && !defined(THPRAC_BACKEND_TEXTURES))
+#ifndef THPRAC_DRAW_TEXTURES
+template<class Renderer>
+static GLuint UploadImage(Renderer& renderer, int width, int height, const unsigned char* pixels)
+{
+    if constexpr (requires { renderer.create_imgui_texture(width, height, pixels); })
+        return renderer.create_imgui_texture(width, height, pixels);
+
+    // Preserve the binding cached by renderers without a dedicated ImGui upload path.
+    renderer.flush();
+    GLuint texture = 0;
+    glGenTextures(1, &texture);
+    if (!texture) return 0;
+    GLint binding, alignment;
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &binding);
+    glGetIntegerv(GL_UNPACK_ALIGNMENT, &alignment);
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, alignment);
+    glBindTexture(GL_TEXTURE_2D, binding);
+    return texture;
+}
+
+template<class Renderer>
+static void DeleteImage(Renderer& renderer, GLuint texture)
+{
+    if constexpr (requires { renderer.release_imgui_texture(texture); }) {
+        renderer.release_imgui_texture(texture);
+    } else {
+        renderer.flush();
+        glDeleteTextures(1, &texture);
+    }
+}
+
+void ReleaseImage(ImTextureID image)
+{
+    if (auto* renderer = touhou::sdl::current())
+        DeleteImage(*renderer, GLuint(reinterpret_cast<uintptr_t>(image)));
+}
+#endif
+
 ImTextureID ReadImage(const char* fileName, const unsigned char* srcData, size_t srcSz, ImVec2* sizeOut)
 {
 #ifndef THPRAC_DRAW_TEXTURES
@@ -215,7 +260,7 @@ void ReleaseImage(ImTextureID texture)
     stbi_image_free(image->pixels);
     delete image;
 #else
-    auto texture = renderer->create_imgui_texture(w, h, image);
+    auto texture = UploadImage(*renderer, w, h, image);
     stbi_image_free(image);
     if (sizeOut && texture) *sizeOut = {float(w), float(h)};
     return reinterpret_cast<ImTextureID>(uintptr_t(texture));
@@ -689,10 +734,7 @@ void GameGuiBegin(game_gui_impl impl, bool game_nav)
 #if defined(THPRAC_PORTABLE) && !defined(THPRAC_DRAW_DATA)
 void ReleaseCursor()
 {
-    if (g_cursor_opt.customCursor) {
-        if (auto* renderer = touhou::sdl::current())
-            renderer->release_imgui_texture(uint32_t(reinterpret_cast<uintptr_t>(g_cursor_opt.customCursor)));
-    }
+    if (g_cursor_opt.customCursor) ReleaseImage(g_cursor_opt.customCursor);
     if (g_cursor_opt.hidSystemCursor) SDL_ShowCursor();
     g_cursor_opt = {};
 }

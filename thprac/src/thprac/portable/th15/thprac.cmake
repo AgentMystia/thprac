@@ -59,7 +59,8 @@ set(plugin_args)
 foreach(unit IN LISTS plugin_sources)
     list(APPEND plugin_args --plugin "${unit}")
 endforeach()
-set_source_files_properties("${plugin}/overlay.cpp" "${purple}/thprac_games.cpp" PROPERTIES COMPILE_DEFINITIONS IMGUI_IMPL_OPENGL_ES3)
+set_source_files_properties("${plugin}/overlay.cpp" "${purple}/portable/sdl.cpp"
+    "${purple}/thprac_games.cpp" PROPERTIES COMPILE_DEFINITIONS IMGUI_IMPL_OPENGL_ES3)
 set(flags -DTH_NATIVE_PLATFORM=1 -DTH_ENABLE_THCRAP=1 "-D${platform}"
     -DTH15_DEVELOPMENT_HARNESS=0 -DTH15_PRESENTATION_LAB=0 -DNOMINMAX -DWIN32_LEAN_AND_MEAN
     "-I${game}" "-I${purple}" "-I${CMAKE_CURRENT_SOURCE_DIR}/../../common/include")
