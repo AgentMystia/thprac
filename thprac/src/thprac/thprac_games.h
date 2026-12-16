@@ -129,7 +129,8 @@ struct ThList {
 #endif
 enum game_gui_impl {
 #ifdef THPRAC_PORTABLE
-    IMPL_SDL_GL
+    IMPL_SDL_GL,
+    IMPL_DRAW_DATA
 #else
     IMPL_WIN32_DX8,
     IMPL_WIN32_DX9

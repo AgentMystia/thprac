@@ -2,7 +2,7 @@
 
 #ifdef THPRAC_PORTABLE
 #ifdef _WIN32
-#include <Windows.h>
+#include <windows.h>
 #else
 #include "thprac_gui_input.h"
 #include <SDL3/SDL_timer.h>

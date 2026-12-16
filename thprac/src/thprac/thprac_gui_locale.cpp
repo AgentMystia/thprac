@@ -11,7 +11,7 @@
 #include <iterator>
 #include <cstring>
 #ifdef _WIN32
-#include <Windows.h>
+#include <windows.h>
 #else
 #include <SDL3/SDL_locale.h>
 #include <SDL3/SDL_iostream.h>
@@ -615,7 +615,7 @@ static const ImWchar __thprac_loc_range_ChineseFull[] = {
             if (!__glocale_fonts[locale]) return false;
         }
 
-        ImGuiFreeType::BuildFontAtlas(io.Fonts, 0);
+        if (!ImGuiFreeType::BuildFontAtlas(io.Fonts, 0)) return false;
         LocaleSet(LocaleGet());
 #ifdef _WIN32
         LocaleFontWarning();

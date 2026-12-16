@@ -1,10 +1,13 @@
 #ifdef THPRAC_PORTABLE
 #include <array>
-#include "Renderer.hpp"
 #include "thprac_gui_impl_win32.h"
+#include <SDL3/SDL.h>
+#if !defined(THPRAC_DRAW_DATA)
+#include "Renderer.hpp"
 #include "backends/imgui_impl_opengl3.h"
 #include <eagler/presentation/SdlGameViewport.hpp>
 #include "third_party/stb_image.h"
+#endif
 #include "thprac_utils.h"
 #include "thprac_version.h"
 #include "thprac_launcher_tools.h"
@@ -184,7 +187,7 @@ HANDLE thcrap_tsa_dll;
 
 #pragma endregion
 
-#else
+#elif !defined(THPRAC_DRAW_DATA)
 ImTextureID ReadImage(const char* fileName, const unsigned char* srcData, size_t srcSz, ImVec2* sizeOut)
 {
     auto* renderer = touhou::sdl::current();
@@ -326,12 +329,17 @@ bool GameGuiInit(Gui::ingame_input_gen_t input_gen, intptr_t reg1, intptr_t reg2
         Gui::LocaleCreateFont(io.DisplaySize.x * 0.025f);
     }
 #else
+#ifdef THPRAC_DRAW_DATA
+    io.DisplaySize = { 1280.0f, 960.0f };
+#else
     io.DisplaySize = { 640.0f, 480.0f };
+#endif
     if (!Gui::LocaleCreateFont(io.DisplaySize.x * 0.025f)) return false;
 #endif
 
     ::ImGui::StyleColorsDark();
 
+#if !defined(THPRAC_DRAW_DATA)
     LauncherSettingGet("force_render_cursor", g_cursor_opt.forceRenderCursor);
     g_cursor_opt.alwaysRenderCursor = false;
     if (g_cursor_opt.forceRenderCursor) {
@@ -366,6 +374,7 @@ bool GameGuiInit(Gui::ingame_input_gen_t input_gen, intptr_t reg1, intptr_t reg2
 
     }
 
+#endif
     if (g_cursor_opt.forceRenderCursor && g_cursor_opt.alwaysRenderCursor) {
         io.ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
 #ifndef THPRAC_PORTABLE
@@ -612,7 +621,9 @@ bool GameGuiInit(Gui::ingame_input_gen_t input_gen, intptr_t reg1, intptr_t reg2
 #endif
     }
     io.IniFilename = nullptr;
-#ifdef THPRAC_PORTABLE
+#ifdef THPRAC_DRAW_DATA
+    return io.Fonts->IsBuilt();
+#elif defined(THPRAC_PORTABLE)
     return ImGui_ImplOpenGL3_Init("#version 300 es");
 #endif
 }
@@ -632,7 +643,9 @@ void GameGuiBegin(game_gui_impl impl, bool game_nav)
         Gui::GuiNavFocus::GlobalDisable(true);
     }
 #ifdef THPRAC_PORTABLE
+#if !defined(THPRAC_DRAW_DATA)
     ImGui_ImplOpenGL3_NewFrame();
+#endif
     Gui::ImplWin32NewFrame();
     ::ImGui::NewFrame();
     // A held or just-released pointer must finish its drag before navigation changes focus.
@@ -657,7 +670,7 @@ void GameGuiBegin(game_gui_impl impl, bool game_nav)
     GameGuiProgress = 1;
 }
 
-#ifdef THPRAC_PORTABLE
+#if defined(THPRAC_PORTABLE) && !defined(THPRAC_DRAW_DATA)
 void ReleaseCursor()
 {
     if (g_cursor_opt.customCursor) {
@@ -702,6 +715,7 @@ void GameGuiEnd(bool draw_cursor)
 {
     if (GameGuiProgress != 1)
         return;
+#if !defined(THPRAC_DRAW_DATA)
 #ifdef THPRAC_PORTABLE
     ImGui::GetIO().MouseDrawCursor = false;
     const bool fullscreen = (SDL_GetWindowFlags(SDL_GL_GetCurrentWindow()) & SDL_WINDOW_FULLSCREEN) != 0;
@@ -726,6 +740,7 @@ void GameGuiEnd(bool draw_cursor)
 #endif
 
     // Locale Change
+#endif
     if (!ImGui::IsAnyItemActive()) {
         if (!g_input_opt.disable_locale_change_hotkey) {
             if (Gui::GetChordPressedDuration(Gui::GetLanguageChord()) > 0) {
@@ -747,7 +762,9 @@ void GameGuiRender(game_gui_impl impl)
 {
     if (GameGuiProgress != 2)
         return;
-#ifdef THPRAC_PORTABLE
+#ifdef THPRAC_DRAW_DATA
+    ::ImGui::Render();
+#elif defined(THPRAC_PORTABLE)
     auto& io = ::ImGui::GetIO();
     const auto view = eagler::presentation::SdlGameViewport(SDL_GL_GetCurrentWindow());
     io.DisplayFramebufferScale = { view.width / io.DisplaySize.x, view.height / io.DisplaySize.y };
@@ -938,8 +955,8 @@ void InitHook(int ver)
                 g_input_opt.is_th128 = (ver == 128);
                 LauncherSettingGet("auto_shoot_key", g_input_opt.shoot_key_DIK);
                 bool has_this_key = false;
-                for (int i = 0; i < ARRAYSIZE(keyBindDefine); i++) {
-                    if (keyBindDefine[i].dik == g_input_opt.shoot_key_DIK) {
+                for (const auto& binding : keyBindDefine) {
+                    if (binding.dik == g_input_opt.shoot_key_DIK) {
                         has_this_key = true;
                         break;
                     }

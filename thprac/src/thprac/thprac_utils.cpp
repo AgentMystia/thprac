@@ -1,7 +1,7 @@
 #include "thprac_utils.h"
 #ifdef THPRAC_PORTABLE
 #ifdef _WIN32
-#include <Windows.h>
+#include <windows.h>
 #include <dinput.h>
 #else
 #include "thprac_gui_input.h"
