@@ -23,6 +23,35 @@ void filter_keyboard(bool (&keys)[256])
     if (!g_input_opt.g_enable_keyhook) return;
     GetKeyboardState_Changed(keys);
 }
+
+void filter_scancodes(unsigned char (&keys)[256])
+{
+    // DirectInput keyboard snapshots use set 1 scan codes and the high bit.
+    static constexpr unsigned char vk[256] = {
+        0, 27, '1', '2', '3', '4', '5', '6', '7', '8', '9', '0', 189, 187, 8, 9,
+        'Q', 'W', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P', 219, 221, 13, 162, 'A', 'S',
+        'D', 'F', 'G', 'H', 'J', 'K', 'L', 186, 222, 192, 160, 220, 'Z', 'X', 'C', 'V',
+        'B', 'N', 'M', 188, 190, 191, 161, 106, 164, 32, 20, 112, 113, 114, 115, 116,
+        117, 118, 119, 120, 121, 144, 145, 103, 104, 105, 109, 100, 101, 102, 107, 97,
+        98, 99, 96, 110, 0, 0, 226, 122, 123,
+    };
+    static constexpr unsigned char extended[][2] {
+        { 0x9d, 163 }, { 0xb5, 111 }, { 0xb8, 165 }, { 0xc5, 19 }, { 0xc7, 36 },
+        { 0xc8, 38 }, { 0xc9, 33 }, { 0xcb, 37 }, { 0xcd, 39 }, { 0xcf, 35 },
+        { 0xd0, 40 }, { 0xd1, 34 }, { 0xd2, 45 }, { 0xd3, 46 },
+    };
+    bool input[256]{};
+    for (int i = 0; i < 256; ++i)
+        if (vk[i]) input[vk[i]] = (keys[i] & 0x80) != 0;
+    for (auto [scan, key] : extended) input[key] = (keys[scan] & 0x80) != 0;
+    input[16] = input[160] || input[161];
+    input[17] = input[162] || input[163];
+    input[18] = input[164] || input[165];
+    filter_keyboard(input);
+    for (int i = 0; i < 256; ++i)
+        if (vk[i]) keys[i] = input[vk[i]] ? 0x80 : 0;
+    for (auto [scan, key] : extended) keys[scan] = input[key] ? 0x80 : 0;
+}
 }
 
 namespace {
@@ -80,6 +109,11 @@ void pointer_position(int type, float x, float y) {
     if (!g_gameGuiContext || !std::isfinite(x) || !std::isfinite(y)) return;
     pointer.pos = {x, y};
     if (type == 1 || type == 2) pointer.button(type == 1);
+}
+
+void pointer_wheel(float amount)
+{
+    if (g_gameGuiContext && std::isfinite(amount)) pointer.wheel += amount;
 }
 
 bool captures_pointer() {

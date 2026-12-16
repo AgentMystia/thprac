@@ -77,6 +77,28 @@
       },
       "web": {},
       "native": {}
+    },
+    "th16": {
+      "game": {
+        "web/cpp/game/GameSession": "web/cpp/game/GameSession",
+        "web/cpp/game/TitleScene": "web/cpp/game/TitleScene",
+        "web/cpp/game/Ecl": "web/cpp/game/Ecl",
+        "web/cpp/game/Enemy": "web/cpp/game/Enemy",
+        "web/cpp/game/Player": "web/cpp/game/GameSession",
+        "web/cpp/game/Bomb": "web/cpp/game/GameSession",
+        "web/cpp/game/Spellcard": "web/cpp/game/Spellcard",
+        "web/cpp/game/Gui": "web/cpp/game/Gui",
+        "web/cpp/game/GameManager": "web/cpp/game/GameSession",
+        "web/cpp/game/AnmManager": "web/cpp/game/AnmManager",
+        "web/cpp/game/ReplayFile": "web/cpp/game/ReplayFile",
+        "web/cpp/game/ReplayRecording": "web/cpp/game/ReplayRecording"
+      },
+      "host": {
+        "web/cpp/sdl/Application": "web/cpp/sdl/Application",
+        "portable/sdl/Renderer": "portable/sdl/Renderer"
+      },
+      "web": {},
+      "native": {}
     }
   }
 }
