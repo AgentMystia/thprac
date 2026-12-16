@@ -156,6 +156,38 @@
       },
       "web": {},
       "native": {}
+    },
+    "th10": {
+      "game": {
+        "web/cpp/game/TitleSelection": "web/cpp/game/TitleSelection",
+        "web/cpp/game/TitleDraw": "web/cpp/game/TitleDraw",
+        "web/cpp/game/ResourceFiles": "web/cpp/game/ResourceFiles",
+        "web/cpp/game/ReplaySave": "web/cpp/game/ReplayFile",
+        "web/cpp/game/PlayerLifecycle": "web/cpp/game/PlayerLifecycle",
+        "web/cpp/game/PlayerFrame": "web/cpp/game/PlayerFrame",
+        "web/cpp/game/GameSession": "web/cpp/game/GameSession",
+        "web/cpp/game/PlayerMovement": "web/cpp/game/PlayerMovement",
+        "web/cpp/game/EnemyFrame": "web/cpp/game/EnemyFrame",
+        "web/cpp/game/EnemyStateCommands": "web/cpp/game/EnemyFrame",
+        "web/cpp/game/SpellFrame": "web/cpp/game/SpellCard",
+        "web/cpp/game/BulletCommands": "web/cpp/game/BulletEmitter",
+        "web/cpp/game/ItemFrame": "web/cpp/game/Item",
+        "web/cpp/game/GameProgression": "web/cpp/game/GameProgression",
+        "web/cpp/game/StageScript": "web/cpp/game/Stage",
+        "web/cpp/game/GuiResources": "web/cpp/game/GuiResources",
+        "web/cpp/game/AudioGame": "web/cpp/game/AudioGame",
+        "web/cpp/game/TitleReplays": "web/cpp/game/TitleReplays",
+        "web/cpp/game/EnemySceneCommands": "web/cpp/game/EnemySceneEnvironment"
+      },
+      "host": {
+        "portable/sdl/Renderer": "portable/sdl/Renderer",
+        "web/cpp/platform/Application": "web/cpp/platform/Application",
+        "web/cpp/platform/WorldSession": "web/cpp/platform/World",
+        "web/cpp/platform/WorldReplay": "web/cpp/platform/World",
+        "web/cpp/platform/ReplayFiles": "web/cpp/platform/ReplayFiles"
+      },
+      "web": {},
+      "native": {}
     }
   }
 }
