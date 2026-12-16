@@ -226,6 +226,29 @@
         "src"
       ],
       "drawData": true
+    },
+    "th07": {
+      "game": {
+        "src/GameManager": "src/GameManager",
+        "src/MainMenu": "src/MainMenu",
+        "src/EclManager": "src/EclManager",
+        "src/EnemyManager": "src/EnemyManager",
+        "src/Gui": "src/Gui",
+        "src/Controller": "src/Controller",
+        "src/Player": "src/Player",
+        "src/AsciiManager": "src/AsciiManager",
+        "src/ReplayManager": "src/ReplayManager",
+        "src/SoundPlayer": "src/SoundPlayer"
+      },
+      "host": {},
+      "web": {},
+      "native": {},
+      "drawData": true,
+      "logical640": true,
+      "includes": [
+        "src",
+        "src/pbg4"
+      ]
     }
   }
 }
