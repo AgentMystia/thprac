@@ -1,7 +1,25 @@
+#ifdef THPRAC_PORTABLE
+#include <array>
+#include "Renderer.hpp"
+#include "thprac_gui_impl_win32.h"
+#include "backends/imgui_impl_opengl3.h"
+#include <eagler/presentation/SdlGameViewport.hpp>
+#include "third_party/stb_image.h"
+#include "thprac_utils.h"
+#include "thprac_version.h"
+#include "thprac_launcher_tools.h"
+#include "thprac_games_hooks.h"
+#include <algorithm>
+#include <cfloat>
+#include <deque>
+#include <filesystem>
+#include <cstring>
+#endif
 #include "thprac_games.h"
 #include "thprac_launcher_cfg.h"
 #include "thprac_launcher_main.h"
 #include "thprac_licence.h"
+#ifndef THPRAC_PORTABLE
 #include "thprac_load_exe.h"
 #include "thprac_gui_impl_dx8.h"
 #include "thprac_gui_impl_dx9.h"
@@ -29,7 +47,11 @@
 
 #pragma comment(lib, "dwmapi.lib")
 
+#endif
 namespace THPrac {
+#ifdef THPRAC_PORTABLE
+ImGuiContext* g_gameGuiContext = nullptr;
+#else
 #pragma region Gui Wrapper
 
 int g_gameGuiImpl = -1;
@@ -37,6 +59,7 @@ DWORD* g_gameGuiDevice = nullptr;
 DWORD* g_gameGuiHwnd = nullptr;
 HIMC g_gameIMCCtx = 0;
 
+#endif
 FastRetryOpt g_fast_re_opt;
 InputOpt g_input_opt;
 
@@ -47,9 +70,14 @@ struct CursorOpt
     ImVec2 textureSize;
     bool forceRenderCursor = false;
     bool alwaysRenderCursor = false;
+#ifdef THPRAC_PORTABLE
+    bool hidSystemCursor = false;
+#endif
 }g_cursor_opt;
 
+#ifndef THPRAC_PORTABLE
 bool g_disable_max_btn = true;
+#endif
 
 bool g_record_key_aps = false;
 AdvancedGameOptions g_adv_igi_options;
@@ -81,6 +109,7 @@ void FastRetry(int thprac_mode)
     }
 }
 
+#ifndef THPRAC_PORTABLE
 LRESULT CALLBACK GameExternWndProc([[maybe_unused]] HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 {
     static bool dragging = false;
@@ -155,6 +184,27 @@ HANDLE thcrap_tsa_dll;
 
 #pragma endregion
 
+#else
+ImTextureID ReadImage(const char* fileName, const unsigned char* srcData, size_t srcSz, ImVec2* sizeOut)
+{
+    auto* renderer = touhou::sdl::current();
+    if (!renderer) return nullptr;
+    int w, h;
+    size_t size = 0;
+    auto* file = fileName ? static_cast<unsigned char*>(SDL_LoadFile(fileName, &size)) : nullptr;
+    auto* image = file && size <= INT_MAX ? stbi_load_from_memory(file, int(size), &w, &h, nullptr, 4) : nullptr;
+    SDL_free(file);
+    if (!image && srcData && srcSz <= INT_MAX)
+        image = stbi_load_from_memory(srcData, int(srcSz), &w, &h, nullptr, 4);
+    if (!image) return nullptr;
+    auto texture = renderer->create_imgui_texture(w, h, image);
+    stbi_image_free(image);
+    if (sizeOut && texture) *sizeOut = {float(w), float(h)};
+    return reinterpret_cast<ImTextureID>(uintptr_t(texture));
+}
+#endif
+
+#ifndef THPRAC_PORTABLE
 ImTextureID ReadImage(DWORD dxVer, DWORD device, LPCSTR fileName, LPCSTR srcData, size_t srcSz)
 {
     if (dxVer == 8)
@@ -197,12 +247,21 @@ void GameGuiInit(game_gui_impl impl, int device, int hwnd_addr,
     g_gameGuiDevice = (DWORD*)device;
     g_gameGuiHwnd = (DWORD*)hwnd_addr;
     g_gameIMCCtx = ImmAssociateContext(*(HWND*)hwnd_addr, 0);
+#else
+bool GameGuiInit(Gui::ingame_input_gen_t input_gen, intptr_t reg1, intptr_t reg2, intptr_t reg3)
+{
+    g_gameGuiContext = ::ImGui::CreateContext();
+    ::ImGui::SetCurrentContext(g_gameGuiContext);
+#endif
 
     // Set Locale
     GuiLauncherLocaleInit();
     // Set Hotkeys
     GuiLauncherHotkeyInit();
 
+#ifdef THPRAC_PORTABLE
+    if (!Gui::ImplWin32Init(nullptr)) return false;
+#else
     switch (impl) {
     case THPrac::IMPL_WIN32_DX8:
         // Impl
@@ -226,11 +285,13 @@ void GameGuiInit(game_gui_impl impl, int device, int hwnd_addr,
         break;
     }
 
+#endif
     // Inputs
     Gui::InGameInputInit(input_gen, reg1, reg2, reg3);
 
     // Display size setup
     auto& io = ::ImGui::GetIO();
+#ifndef THPRAC_PORTABLE
     if (wnd_size_flag == -1) {
         io.DisplaySize = { x, y };
         Gui::LocaleCreateFont(io.DisplaySize.x * 0.025f);
@@ -264,6 +325,10 @@ void GameGuiInit(game_gui_impl impl, int device, int hwnd_addr,
         }
         Gui::LocaleCreateFont(io.DisplaySize.x * 0.025f);
     }
+#else
+    io.DisplaySize = { 640.0f, 480.0f };
+    if (!Gui::LocaleCreateFont(io.DisplaySize.x * 0.025f)) return false;
+#endif
 
     ::ImGui::StyleColorsDark();
 
@@ -271,6 +336,17 @@ void GameGuiInit(game_gui_impl impl, int device, int hwnd_addr,
     g_cursor_opt.alwaysRenderCursor = false;
     if (g_cursor_opt.forceRenderCursor) {
         LauncherSettingGet("always_render_cursor", g_cursor_opt.alwaysRenderCursor);
+#ifdef THPRAC_PORTABLE
+        g_cursor_opt.customCursor = ReadImage("cursor.png", nullptr, 0, &g_cursor_opt.textureSize);
+        if (!g_cursor_opt.customCursor) {
+#if defined(THPRAC_PORTABLE) && !defined(_WIN32)
+            const auto path = LauncherGetDataDir() + "cursor.png";
+#else
+            const auto path = std::filesystem::path(LauncherGetDataDir() + L"cursor.png").u8string();
+#endif
+            g_cursor_opt.customCursor = ReadImage(reinterpret_cast<const char*>(path.c_str()), nullptr, 0, &g_cursor_opt.textureSize);
+        }
+#else
         g_cursor_opt.customCursor = ReadImage(impl==IMPL_WIN32_DX8?8:9, *(DWORD*)g_gameGuiDevice, "cursor.png", NULL, 0);
         if (!g_cursor_opt.customCursor){
             char appDataPath[MAX_PATH];
@@ -286,12 +362,15 @@ void GameGuiInit(game_gui_impl impl, int device, int hwnd_addr,
         } else {
             g_cursor_opt.textureSize = { 32.0f, 32.0f };
         }
+#endif
 
     }
 
     if (g_cursor_opt.forceRenderCursor && g_cursor_opt.alwaysRenderCursor) {
         io.ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
+#ifndef THPRAC_PORTABLE
         ShowCursor(FALSE);
+#endif
     }
 
     g_adv_igi_options.keyboard_style.separated = true;
@@ -305,6 +384,7 @@ void GameGuiInit(game_gui_impl impl, int device, int hwnd_addr,
     g_adv_igi_options.keyboard_style.padding = { 0.0, 0.0 };
 
     if (LauncherCfgInit(true)) {
+#ifndef THPRAC_PORTABLE
         if (!Gui::ImplWin32CheckFullScreen())
         {
             bool resizable_window = false, change_window_when_open = false,init_window_pos=true;
@@ -385,6 +465,7 @@ void GameGuiInit(game_gui_impl impl, int device, int hwnd_addr,
             }
         }
 
+#endif
         LauncherSettingGet("always_save_score_hist_07", g_adv_igi_options.th07_save_score_always);
 
         LauncherSettingGet("forceLS_08", g_adv_igi_options.th08_forceLS);
@@ -458,6 +539,7 @@ void GameGuiInit(game_gui_impl impl, int device, int hwnd_addr,
         g_adv_igi_options.keyboard_style.size = { 34.0f, 34.0f };
         LauncherSettingGet("kb_type", g_adv_igi_options.keyboard_style.type);
 
+#ifndef THPRAC_PORTABLE
         bool use_custom_font = false, use_correct_ja_font = false;
         int custom_font_idx = 0;
         LauncherSettingGet("use_custom_font", use_custom_font);
@@ -466,23 +548,37 @@ void GameGuiInit(game_gui_impl impl, int device, int hwnd_addr,
             LauncherSettingGet("custom_font", custom_font_idx);
         }
         HookCreateFont(use_correct_ja_font, use_custom_font, custom_font_idx);
+#endif
 
         int theme;
         if (LauncherSettingGet("theme", theme)) {
             const char* userThemeName;
             if (LauncherSettingGet("theme_user", userThemeName))
+#ifdef THPRAC_PORTABLE
+#if defined(THPRAC_PORTABLE) && !defined(_WIN32)
+                SetTheme(theme, userThemeName);
+#else
+                SetTheme(theme, std::filesystem::path(reinterpret_cast<const char8_t*>(userThemeName)).c_str());
+#endif
+#else
                 SetTheme(theme, utf8_to_utf16(userThemeName).c_str());
+#endif
             else
                 SetTheme(theme);
         } else
             ImGui::StyleColorsDark();
 
+#ifndef THPRAC_PORTABLE
         bool is_hook_bgm = false, no_change_pitch = false;
         LauncherSettingGet("fast_BGM_when_spdup", is_hook_bgm);
         LauncherSettingGet("fast_BGM_when_spdup_no_pitch", no_change_pitch);
         HookBGMSpeed(is_hook_bgm, no_change_pitch);
 
+#endif
         bool enable_present_hook = false;
+#ifdef THPRAC_PORTABLE
+        LauncherSettingGet("enable_present_hook", enable_present_hook);
+#else
         if (LauncherSettingGet("enable_present_hook", enable_present_hook) && enable_present_hook) {
             if (impl == IMPL_WIN32_DX8)
             {
@@ -491,9 +587,12 @@ void GameGuiInit(game_gui_impl impl, int device, int hwnd_addr,
                 HookDx9(device);
             }
         }
+#endif
 
         if (g_input_opt.g_enable_keyhook){
+#ifndef THPRAC_PORTABLE
             InitInput();
+#endif
             if (enable_present_hook) {
                 bool test_input_latency = false;
                 LauncherSettingGet("test_input_latency", test_input_latency);
@@ -501,14 +600,21 @@ void GameGuiInit(game_gui_impl impl, int device, int hwnd_addr,
             }
         }
 
+#ifndef THPRAC_PORTABLE
         bool fix_esc_lag = false;
         if (impl == IMPL_WIN32_DX9 && LauncherSettingGet("fixEscLag", fix_esc_lag) && fix_esc_lag) {
             ESC_Fix();
         }
     }else{
         
+#else
+        LauncherCfgClose();
+#endif
     }
     io.IniFilename = nullptr;
+#ifdef THPRAC_PORTABLE
+    return ImGui_ImplOpenGL3_Init("#version 300 es");
+#endif
 }
 
 int GameGuiProgress = 0;
@@ -525,6 +631,14 @@ void GameGuiBegin(game_gui_impl impl, bool game_nav)
     } else {
         Gui::GuiNavFocus::GlobalDisable(true);
     }
+#ifdef THPRAC_PORTABLE
+    ImGui_ImplOpenGL3_NewFrame();
+    Gui::ImplWin32NewFrame();
+    ::ImGui::NewFrame();
+    // A held or just-released pointer must finish its drag before navigation changes focus.
+    if (ImGui::IsAnyItemActive() && (io.MouseDown[0] || io.MouseReleased[0]))
+        Gui::GuiNavFocus::GlobalDisable(true);
+#else
     switch (impl) {
     case THPrac::IMPL_WIN32_DX8:
         // New frame
@@ -539,9 +653,21 @@ void GameGuiBegin(game_gui_impl impl, bool game_nav)
         ::ImGui::NewFrame();
         break;
     }
+#endif
     GameGuiProgress = 1;
 }
 
+#ifdef THPRAC_PORTABLE
+void ReleaseCursor()
+{
+    if (g_cursor_opt.customCursor) {
+        if (auto* renderer = touhou::sdl::current())
+            renderer->release_imgui_texture(uint32_t(reinterpret_cast<uintptr_t>(g_cursor_opt.customCursor)));
+    }
+    if (g_cursor_opt.hidSystemCursor) SDL_ShowCursor();
+    g_cursor_opt = {};
+}
+#endif
 bool RenderCustomCursor()
 {
     if (g_cursor_opt.customCursor == 0)
@@ -576,16 +702,28 @@ void GameGuiEnd(bool draw_cursor)
 {
     if (GameGuiProgress != 1)
         return;
+#ifdef THPRAC_PORTABLE
+    ImGui::GetIO().MouseDrawCursor = false;
+    const bool fullscreen = (SDL_GetWindowFlags(SDL_GL_GetCurrentWindow()) & SDL_WINDOW_FULLSCREEN) != 0;
+    if ((draw_cursor && (g_cursor_opt.forceRenderCursor || fullscreen)) || g_cursor_opt.alwaysRenderCursor) {
+        if (SDL_CursorVisible()) g_cursor_opt.hidSystemCursor = SDL_HideCursor();
+#else
     // try to re-hook wnd proc
     // now it's no need since win32 hook method is changed
     
     // Draw cursor if needed
     if ((draw_cursor && (g_cursor_opt.forceRenderCursor || Gui::ImplWin32CheckFullScreen())) || g_cursor_opt.alwaysRenderCursor) {
+#endif
         if (!RenderCustomCursor()) {
             auto& io = ::ImGui::GetIO();
             io.MouseDrawCursor = true;
         }
     }
+#ifdef THPRAC_PORTABLE
+    else if (g_cursor_opt.hidSystemCursor) {
+        if (SDL_ShowCursor()) g_cursor_opt.hidSystemCursor = false;
+    }
+#endif
 
     // Locale Change
     if (!ImGui::IsAnyItemActive()) {
@@ -609,6 +747,20 @@ void GameGuiRender(game_gui_impl impl)
 {
     if (GameGuiProgress != 2)
         return;
+#ifdef THPRAC_PORTABLE
+    auto& io = ::ImGui::GetIO();
+    const auto view = eagler::presentation::SdlGameViewport(SDL_GL_GetCurrentWindow());
+    io.DisplayFramebufferScale = { view.width / io.DisplaySize.x, view.height / io.DisplaySize.y };
+    ::ImGui::Render();
+    // GL draws into the whole window. Offset the vertex projection and the clip rectangles together.
+    auto* data = ::ImGui::GetDrawData();
+    const auto pos = data->DisplayPos, size = data->DisplaySize, scale = data->FramebufferScale;
+    data->DisplayPos = { -view.x / scale.x, -view.y / scale.y };
+    data->DisplaySize = { view.drawableWidth / scale.x, view.drawableHeight / scale.y };
+    ImGui_ImplOpenGL3_RenderDrawData(data);
+    data->DisplayPos = pos;
+    data->DisplaySize = size;
+#else
     Gui::ImplWin32Check((void*)*g_gameGuiHwnd);
     switch (impl) {
     case THPrac::IMPL_WIN32_DX8:
@@ -626,9 +778,11 @@ void GameGuiRender(game_gui_impl impl)
     default:
         break;
     }
+#endif
     GameGuiProgress = 0;
 }
 
+#ifndef THPRAC_PORTABLE
 void TryKeepUpRefreshRate(void* address, void* address2)
 {
     if (LauncherCfgInit(true)) {
@@ -678,11 +832,16 @@ void InitHook(int ver,void* addr1, void* addr2)
             TryKeepUpRefreshRate(addr1);
         }
     }
+#else
+void InitHook(int ver)
+{
+#endif
     static bool is_inited = false;
     if (is_inited)
         return;
     is_inited = true;
     if (LauncherCfgInit(true)) {
+#ifndef THPRAC_PORTABLE
         bool msg_box_a2w = false;
         // LauncherSettingGet("tryInnerPatch", g_adv_igi_options.try_inner_patch);
         g_adv_igi_options.try_inner_patch = false;// it's buggy currently
@@ -726,11 +885,13 @@ void InitHook(int ver,void* addr1, void* addr2)
         }
 
 
+#endif
         LauncherSettingGet("auto_disable_C", g_input_opt.disable_Ckey_at_same_time);
         LauncherSettingGet("disable_locale_change_hotkey", g_input_opt.disable_locale_change_hotkey);
         LauncherSettingGet("disableWinDinput8", g_input_opt.disable_win_key);
 
         LauncherSettingGet("keyboard_SOCDv2", (int&)g_input_opt.g_socd_setting);
+#ifndef THPRAC_PORTABLE
         LauncherSettingGet("keyboard_API", (int&)g_input_opt.g_keyboardAPI);
 
         bool disable_f10 = false, disable_alt_enter = false;
@@ -754,19 +915,24 @@ void InitHook(int ver,void* addr1, void* addr2)
         } else {
             g_input_opt.disable_alt_enter = false;
         }
+#endif
         LauncherSettingGet_KeyBind();
+#ifndef THPRAC_PORTABLE
         LauncherSettingGet("disableJoy", g_input_opt.g_disable_joy);
         // if (LauncherSettingGet("disableJoy", g_disable_joy) && g_disable_joy)
        
         HookJoyInput();
 
+#endif
         g_fast_re_opt.enable_fast_retry = false;
         g_input_opt.enable_auto_shoot = false;
         g_input_opt.shoot_key_DIK = -1;
         if (LauncherSettingGet("enable_keyboard_hook", g_input_opt.g_enable_keyhook) && g_input_opt.g_enable_keyhook) { // hook keyboard to enable SOCD and X-disable
+#ifndef THPRAC_PORTABLE
             HookKeyboardInput();
             
             if (g_input_opt.g_keyboardAPI == InputOpt::KeyboardAPI::Force_RawInput || g_input_opt.g_keyboardAPI == InputOpt::KeyboardAPI::Force_dinput8KeyAPI) {
+#endif
                 LauncherSettingGet("auto_fast_retry", g_fast_re_opt.enable_fast_retry);
                 LauncherSettingGet("auto_auto_shoot", g_input_opt.enable_auto_shoot);
                 g_input_opt.is_th128 = (ver == 128);
@@ -778,13 +944,19 @@ void InitHook(int ver,void* addr1, void* addr2)
                         break;
                     }
                 }
-                if (!has_this_key)
+                if (!has_this_key) {
                     g_input_opt.shoot_key_DIK = -1;
+#ifdef THPRAC_PORTABLE
+                    g_input_opt.enable_auto_shoot = false;
+#endif
+                }
+#ifndef THPRAC_PORTABLE
             }
             if (g_input_opt.g_keyboardAPI == InputOpt::KeyboardAPI::Force_dinput8KeyAPI) {
                 // keyboard hook + force dinput8
                 LauncherSettingGet("use_get_device_data", g_input_opt.use_get_device_data);
             }
+#endif
         }
     }
 }
@@ -793,6 +965,7 @@ void InitHook(int ver,void* addr1, void* addr2)
 
 #pragma region Advanced Options Menu
 
+#ifndef THPRAC_PORTABLE
 void MsgBox(UINT type, const char* title, const char* msg, const char* msg2, HWND owner)
 {
     static wchar_t _title[256];
@@ -828,6 +1001,7 @@ void OILPInit(adv_opt_ctx& ctx)
     ctx.oilp_set_renderer = (adv_opt_ctx::oilp_set_renderer_t*)GetProcAddress((HMODULE)ctx.vpatch_base, "oilp_set_renderer");
 }
 
+#endif
 void CenteredText(const char* text, float wndX)
 {
     ImGui::SetCursorPosX((wndX - ImGui::CalcTextSize(text).x) / 2.0f);
@@ -843,6 +1017,7 @@ float GetRelHeight(float rel)
 {
     return ImGui::GetIO().DisplaySize.y * rel;
 }
+#ifndef THPRAC_PORTABLE
 
 void CalcFileHash(const wchar_t* file_name, uint64_t hash[2])
 {
@@ -853,6 +1028,7 @@ void CalcFileHash(const wchar_t* file_name, uint64_t hash[2])
     if (file.fileMapView)
         MetroHash128::Hash((uint8_t*)file.fileMapView, file.fileSize, (uint8_t*)hash);
 }
+
 
 int FPSHelper(adv_opt_ctx& ctx, bool repStatus, bool vpFast, bool vpSlow, FPSHelperCallback* callback)
 {
@@ -907,6 +1083,7 @@ int FPSHelper(adv_opt_ctx& ctx, bool repStatus, bool vpFast, bool vpSlow, FPSHel
     return res;
 }
 
+#endif
 bool GameFPSOpt(adv_opt_ctx& ctx, bool replay)
 {
     static char tmpStr[32] {};
@@ -1052,10 +1229,12 @@ bool GameFPSOpt(adv_opt_ctx& ctx, bool replay)
 
     
 
+#ifndef THPRAC_PORTABLE
     if (clickedApply)  {
         ChangeBGMSpeed(ctx.fps / 60.0f, -1.0f);
     }
     BGMPitchChanger();
+#endif
 
     return clickedApply;
 }
@@ -1078,11 +1257,13 @@ void DisableKeyOpt()
         ImGui::Checkbox(S(TH_ADV_DISABLE_C_KEY_SAMETIME), &g_input_opt.disable_Ckey_at_same_time);
         ImGui::SameLine();
         ImGui::Checkbox(S(TH_ADV_FORCE_SHIFT_KEY), &g_input_opt.force_shiftkey);
+#ifndef THPRAC_PORTABLE
         static bool test_opt = false;
         ImGui::SameLine();
         ImGui::Checkbox("Hook Opt.(test)", &test_opt);
 
         if (g_input_opt.g_keyboardAPI == InputOpt::KeyboardAPI::Force_dinput8KeyAPI || g_input_opt.g_keyboardAPI == InputOpt::KeyboardAPI::Force_RawInput)
+#endif
         {
             ImGui::Checkbox(S(THPRAC_FAST_RETRY), &g_fast_re_opt.enable_fast_retry);
             ImGui::SameLine();
@@ -1092,6 +1273,7 @@ void DisableKeyOpt()
                 ImGui::Checkbox(S(THPRAC_AUTO_SHOOT), &g_input_opt.enable_auto_shoot);
             }
         }
+#ifndef THPRAC_PORTABLE
         if (test_opt)
         {
             std::string str;
@@ -1132,6 +1314,7 @@ void DisableKeyOpt()
                 }
             }
         }
+#endif
         ImGui::Separator();
         double cur_latency;
         if (GetLatency(&cur_latency))
@@ -1149,7 +1332,11 @@ void DisableKeyOpt()
 
         if (ImGui::IsKeyDown(0x10)) // shift
         {
+#ifdef THPRAC_PORTABLE
+            {
+#else
             if (g_input_opt.g_keyboardAPI == InputOpt::KeyboardAPI::Force_dinput8KeyAPI || g_input_opt.g_keyboardAPI == InputOpt::KeyboardAPI::Force_RawInput) {
+#endif
                 if (ImGui::IsKeyPressed('F'))
                     g_fast_re_opt.enable_fast_retry = !g_fast_re_opt.enable_fast_retry;
             }
@@ -1184,7 +1371,7 @@ void KeyHUDOpt()
         if (recorded_aps.size() >= 2) {
             ImGui::PlotLines("##APS", 
                 [](void* data, int idx) -> float { 
-                    std::vector<uint8_t> &recorded_aps = *(std::vector<uint8_t>*)data;
+                    auto& recorded_aps = *static_cast<std::vector<int>*>(data);
                     if (recorded_aps.size() > 600) 
                         return recorded_aps[recorded_aps.size() - 600 + idx];
                     else return  recorded_aps[idx]; }
@@ -1257,6 +1444,11 @@ void InGameReactionTestOpt()
 
 #pragma region Replay System
 
+#ifdef THPRAC_PORTABLE
+bool ReplaySaveParam(std::vector<uint8_t>& file, const std::string& param, size_t fileLimit)
+{
+    if (param.empty() || param.size() > UINT32_MAX - 16) return false;
+#else
 bool ReplaySaveParam(const wchar_t* rep_path, const std::string& param)
 {
     auto repFile = CreateFileW(rep_path, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -1306,26 +1498,44 @@ bool ReplaySaveParam(const wchar_t* rep_path, const std::string& param)
             SetFilePointer(repFile, 8, nullptr, FILE_BEGIN);
             WriteFile(repFile, &checksum, 4, &bytesRead, nullptr);
         } else {
+#endif
             auto paramSize = param.size() + 12;
             for (paramSize++; paramSize % 4; paramSize++)
                 ;
-            auto paramBuf = malloc(paramSize);
+#ifdef THPRAC_PORTABLE
+            const auto start = file.size();
+            if (start > fileLimit || paramSize > fileLimit - start || paramSize > file.max_size() - start)
+                return false;
+            file.resize(start + paramSize, 0);
+            auto* paramBuf = file.data() + start;
+#else
+            auto* paramBuf = static_cast<uint8_t*>(malloc(paramSize));
             if (!paramBuf)
                 return false;
             defer(free(paramBuf));
             memset(paramBuf, 0, paramSize);
-            *(int32_t*)((int)paramBuf) = 'RESU';
-            *(int32_t*)((int)paramBuf + 4) = paramSize;
-            *(int32_t*)((int)paramBuf + 8) = 'CARP';
-            memcpy((void*)((int)paramBuf + 12), param.data(), param.size());
-
+#endif
+            const auto length = uint32_t(paramSize);
+            memcpy(paramBuf, "USER", 4);
+            memcpy(paramBuf + 4, &length, 4);
+            memcpy(paramBuf + 8, "PRAC", 4);
+            memcpy(paramBuf + 12, param.data(), param.size());
+#ifdef THPRAC_PORTABLE
+    return true;
+#else
             SetFilePointer(repFile, 0, nullptr, FILE_END);
             WriteFile(repFile, paramBuf, paramSize, &bytesRead, nullptr);
         }
     }
     return false;
+#endif
 }
 
+#ifdef THPRAC_PORTABLE
+bool ReplayLoadParam(const std::vector<uint8_t>& file, std::string& param)
+{
+    if (file.size() < 16) return false;
+#else
 bool ReplayLoadParam(const wchar_t* rep_path, std::string& param)
 {
     DWORD repMagic = 0, bytesRead = 0;
@@ -1362,20 +1572,42 @@ bool ReplayLoadParam(const wchar_t* rep_path, std::string& param)
                 }
             }
         } else {
-            DWORD userPtr = 0, userMagic = 0, userLength = 0, userNo = 0;
-
+#endif
+            uint32_t userPtr = 0, userMagic = 0, userLength = 0, userNo = 0;
+#ifdef THPRAC_PORTABLE
+            memcpy(&userPtr, file.data() + 12, 4);
+            if (userPtr >= 16) {
+                size_t pos = userPtr;
+#else
             SetFilePointer(repFile, 12, nullptr, FILE_BEGIN);
             if (ReadFile(repFile, &userPtr, 4, &bytesRead, nullptr) && bytesRead == 4) {
                 SetFilePointer(repFile, userPtr, nullptr, FILE_BEGIN);
+#endif
                 while (true) {
-                    if (!ReadFile(repFile, &userMagic, 4, &bytesRead, nullptr) || bytesRead != 4 || userMagic != 'RESU')
+#ifdef THPRAC_PORTABLE
+                    if (pos > file.size() || file.size() - pos < 12) break;
+                    memcpy(&userMagic, file.data() + pos, 4);
+                    memcpy(&userLength, file.data() + pos + 4, 4);
+                    memcpy(&userNo, file.data() + pos + 8, 4);
+                    if (userLength < 12 || userLength > file.size() - pos) break;
+#else
+                    if (!ReadFile(repFile, &userMagic, 4, &bytesRead, nullptr) || bytesRead != 4)
                         break;
                     if (!ReadFile(repFile, &userLength, 4, &bytesRead, nullptr) || bytesRead != 4)
                         break;
                     if (!ReadFile(repFile, &userNo, 4, &bytesRead, nullptr) || bytesRead != 4)
                         break;
 
-                    if (userNo == 'CARP') {
+#endif
+                    if (memcmp(&userMagic, "USER", 4)) break;
+                    if (!memcmp(&userNo, "PRAC", 4)) {
+#ifdef THPRAC_PORTABLE
+                        const auto* buf = reinterpret_cast<const char*>(file.data() + pos + 12);
+                        const auto size = strnlen(buf, userLength - 12);
+                        if (!size) break;
+                        param.assign(buf, size);
+                        return true;
+#else
                         char* buf = (char*)malloc(userLength - 12 + 1);
                         if (!buf)
                             break;
@@ -1385,16 +1617,24 @@ bool ReplayLoadParam(const wchar_t* rep_path, std::string& param)
                             param = std::string((char*)buf, userLength - 12 + 1);
 
                         return (bytesRead == userLength - 12);
+#endif
                     } else {
+#ifdef THPRAC_PORTABLE
+                        pos += userLength;
+#else
                         SetFilePointer(repFile, userLength - 12, nullptr, FILE_CURRENT);
+#endif
                     }
                 }
             }
+#ifndef THPRAC_PORTABLE
         }
     }
+#endif
     return false;
 }
 
+#ifndef THPRAC_PORTABLE
 ReplayClearResult ReplayClearParam(const wchar_t* rep_path)
 {
     DWORD repMagic = 0, bytesRead = 0;
@@ -1511,6 +1751,8 @@ bool CloneReplayWithParams(const std::wstring& rep_path, const std::string& para
 
 #pragma endregion
 
+#endif
+
 #pragma region Virtual File System
 
 void VFile::Write(const char* data)
@@ -1545,6 +1787,7 @@ void VFile::Read(void* buffer, unsigned int length)
 #pragma endregion
 
 
+#ifndef THPRAC_PORTABLE
 #pragma region ECL Warp
 void StageWarpsRender(stage_warps_t& warps, std::vector<unsigned int>& out_warp, size_t level)
 {
@@ -1705,4 +1948,5 @@ bool ValidateConfigCode(const char* input, size_t length)
 
 #pragma endregion
 
+#endif
 }

@@ -1,10 +1,17 @@
 ﻿#include "thprac_gui_input.h"
 #include "thprac_gui_locale.h"
+#ifndef THPRAC_PORTABLE
 #include "thprac_gui_impl_win32.h"
+#endif
+#include <array>
 #include "thprac_launcher_cfg.h"
 #include <imgui.h>
+#ifndef NOMINMAX
 #define NOMINMAX
+#endif
+#ifdef _WIN32
 #include <Windows.h>
+#endif
 #include <cstdint>
 
 namespace THPrac
@@ -17,28 +24,28 @@ namespace THPrac
 		static int16_t* __gi_gen1_r1 = nullptr;
 		static int16_t* __gi_gen1_r2 = nullptr;
 		static int16_t* __gi_gen1_r3 = nullptr;
-		__forceinline bool __GI_Gen1_Reg3Test3(int16_t mask)
+		inline bool __GI_Gen1_Reg3Test3(int16_t mask)
 		{
 			if (*__gi_gen1_r1 & mask)
 				if ((*__gi_gen1_r1 & mask) != (*__gi_gen1_r2 & mask) || *__gi_gen1_r3)
 					return true;
 			return false;
 		}
-		__forceinline bool __GI_Gen1_Reg3Test2(int16_t mask)
+		inline bool __GI_Gen1_Reg3Test2(int16_t mask)
 		{
 			if (*__gi_gen1_r1 & mask)
 				if ((*__gi_gen1_r1 & mask) != (*__gi_gen1_r2 & mask))
 					return true;
 			return false;
 		}
-		__forceinline bool __GI_Gen1_Init(int reg1, int reg2, int reg3)
+		inline bool __GI_Gen1_Init(intptr_t reg1, intptr_t reg2, intptr_t reg3)
 		{
 			__gi_gen1_r1 = (int16_t*)reg1;
 			__gi_gen1_r2 = (int16_t*)reg2;
 			__gi_gen1_r3 = (int16_t*)reg3;
 			return (!reg1 || !reg2 || !reg3);
 		}
-		__forceinline bool __GI_Gen1_Get(int key)
+		inline bool __GI_Gen1_Get(int key)
 		{
 			switch (key)
 			{
@@ -64,23 +71,23 @@ namespace THPrac
 		// Gen 2 (TH10 ~ Now)
 		static int32_t* __gi_gen2_r1 = nullptr;
 		static int8_t*  __gi_gen2_r2 = nullptr;
-		__forceinline bool __GI_Gen2_Reg2Test2(int mask)
+		inline bool __GI_Gen2_Reg2Test2(int mask)
 		{
 			if (*__gi_gen2_r1 & mask || *__gi_gen2_r2 & mask) return true;
 			return false;
 		}
-		__forceinline bool __GI_Gen2_Reg2Test1(int mask)
+		inline bool __GI_Gen2_Reg2Test1(int mask)
 		{
 			if (*__gi_gen2_r1 & mask) return true;
 			return false;
 		}
-		__forceinline bool __GI_Gen2_Init(int reg1, int reg2, [[maybe_unused]] int reg3)
+		inline bool __GI_Gen2_Init(intptr_t reg1, intptr_t reg2, [[maybe_unused]] intptr_t reg3)
 		{
 			__gi_gen2_r1 = (int32_t*)reg1;
 			__gi_gen2_r2 = (int8_t*)reg2;
 			return (!reg1 || !reg2);
 		}
-		__forceinline bool __GI_Gen2_Get(int key)
+		inline bool __GI_Gen2_Get(int key)
 		{
 			switch (key)
 			{
@@ -107,7 +114,7 @@ namespace THPrac
 
 		// API
 		static ingame_input_gen_t __gi_gen = INGAGME_INPUT_NONE;
-		bool InGameInputInit(ingame_input_gen_t gen, int reg1, int reg2, int reg3)
+		bool InGameInputInit(ingame_input_gen_t gen, intptr_t reg1, intptr_t reg2, intptr_t reg3)
 		{
 			__gi_gen = gen;
 			switch (gen)
@@ -142,7 +149,7 @@ namespace THPrac
 		static uint8_t __ki_keystatus[0xFF]{};
 		int KeyboardInputUpdate(int v_key)
 		{
-			if (ImplWin32CheckForeground() && GetAsyncKeyState(v_key) < 0)
+			if (KeyboardInputGetRaw(v_key))
 			{
 				if (__ki_keystatus[v_key] != 0xff)
 					++__ki_keystatus[v_key];
@@ -166,7 +173,11 @@ namespace THPrac
 		}
 		bool KeyboardInputGetRaw(int v_key)
 		{
-			return (ImplWin32CheckForeground()) ? (GetAsyncKeyState(v_key) < 0) : false;
+#ifdef THPRAC_PORTABLE
+            return ImGui::IsKeyDown(v_key);
+#else
+            return (ImplWin32CheckForeground()) ? (GetAsyncKeyState(v_key) < 0) : false;
+#endif
 		}
 
 		bool InGameInputGetConfirm()

@@ -1,3 +1,10 @@
+#ifdef THPRAC_PORTABLE
+#include "hooks.hpp"
+#include "Renderer.hpp"
+#include <SDL3/SDL.h>
+#include "thprac_games_hooks.h"
+namespace THPrac {
+#else
 #include "thprac_games_dx9.h"
 #include "thprac_games_hooks.h"
 #include <imgui.h>
@@ -9,10 +16,24 @@
 namespace THPrac {
 extern bool g_is_d3d_hooked;
 extern DWORD* g_gameGuiDevice;
+#endif
 
 namespace SSS {
     extern bool g_flip_screen_y;
  }
+#ifdef THPRAC_PORTABLE
+// SDL blits the playfield before the overlay, then presents the whole window.
+MOD_HOOK(touhou::sdl::Renderer::commit, BEFORE_CALL, &touhou::sdl::Renderer::bind_framebuffer, 0, 2)
+void FlipRender(touhou::sdl::Renderer& self)
+{
+    self.flip_present_y = SSS::g_flip_screen_y;
+}
+
+MOD_HOOK(touhou::sdl::Renderer::commit, REDIRECT_CALL, &SDL_GL_SwapWindow, 1)
+bool Present_Changed9(SDL_Window* window)
+{
+    auto res = SDL_GL_SwapWindow(window);
+#else
 struct Hook_Dx9 {
     HRESULT(WINAPI* real_Present9) (IDirect3DDevice9* thiz, CONST RECT* pSourceRect, CONST RECT* pDestRect, HWND hDestWindowOverride, CONST RGNDATA* pDirtyRegion);
     HRESULT(WINAPI* real_Reset9) (IDirect3DDevice9* thiz,D3DPRESENT_PARAMETERS* pPresentationParameters);
@@ -141,10 +162,12 @@ HRESULT WINAPI Present_Changed9(IDirect3DDevice9* thiz, CONST RECT* pSourceRect,
         FlipRender(thiz);
     }
     auto res = g_hook_dx9.real_Present9(thiz, pSourceRect, pDestRect, hDestWindowOverride, pDirtyRegion);
+#endif
     g_input_latency_test.Present();
     return res;
 }
 
+#ifndef THPRAC_PORTABLE
 void HookDx9(DWORD device)
 {
     g_is_d3d_hooked = true;
@@ -215,4 +238,5 @@ void ESC_Fix()
 
 
 
+#endif
 }

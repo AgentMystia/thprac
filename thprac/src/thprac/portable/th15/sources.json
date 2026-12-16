@@ -1,0 +1,61 @@
+{
+  "plugins": [
+    "thprac_th15",
+    "portable/th15/overlay",
+    "thprac_games_dx9"
+  ],
+  "sources": [
+    "thprac_games",
+    "thprac_games_hooks",
+    "thprac_games_SSS",
+    "thprac_gui_components",
+    "thprac_gui_input",
+    "thprac_gui_impl_win32",
+    "thprac_gui_locale",
+    "thprac_utils",
+    "thprac_igi_key_render",
+    "thprac_launcher_cfg",
+    "thprac_launcher_main",
+    "thprac_launcher_tools",
+    "thprac_licence",
+    "thprac_locale_def",
+    "thprac_version"
+  ],
+  "game": {
+    "web/cpp/game/TitlePracticeMenu": "web/cpp/game/TitlePracticeMenu",
+    "web/cpp/game/TitlePracticeDraw": "web/cpp/game/TitlePracticeDraw",
+    "web/cpp/game/SessionRuntime": "web/cpp/game/SessionRuntime",
+    "web/cpp/game/SessionInitialization": "web/cpp/game/SessionInitialization",
+    "web/cpp/game/ChapterCheckpoint": "web/cpp/game/ChapterCheckpoint",
+    "web/cpp/game/StageAssets": "web/cpp/game/StageAssets",
+    "web/cpp/game/ReplayRecording": "web/cpp/game/ReplayRecording",
+    "web/cpp/game/BombController": "web/cpp/game/BombController",
+    "web/cpp/game/PlayerFrame": "web/cpp/game/PlayerFrame",
+    "web/cpp/game/SpellCard": "web/cpp/game/SpellCard",
+    "web/cpp/game/EnemyDamage": "web/cpp/game/EnemyDamage",
+    "web/cpp/game/EnemyCommands": "web/cpp/game/EnemyCommands",
+    "web/cpp/game/SpellDraw": "web/cpp/game/SpellDraw",
+    "web/cpp/game/TitleFrame": "web/cpp/game/TitleFrame",
+    "web/cpp/game/RunSession": "web/cpp/game/RunSession",
+    "web/cpp/game/SessionCompletion": "web/cpp/game/SessionCompletion",
+    "web/cpp/game/EnemyRuntime": "web/cpp/game/EnemyRuntime",
+    "web/cpp/game/PlayerLife": "web/cpp/game/PlayerLife",
+    "web/cpp/game/PlayerLifecycle": "web/cpp/game/PlayerLife",
+    "web/cpp/game/EnemyInterrupts": "web/cpp/game/EnemyState"
+  },
+  "host": {
+    "web/cpp/sdl/Application": "web/cpp/sdl/ApplicationState",
+    "web/cpp/sdl/ApplicationTitle": "web/cpp/sdl/ApplicationState",
+    "web/cpp/sdl/ApplicationGame": "web/cpp/sdl/ApplicationState",
+    "web/cpp/sdl/GraphicsDevice": "web/cpp/sdl/GraphicsDevice",
+    "portable/sdl/Renderer": "direct_hooks",
+    "web/cpp/sdl/BrowserRuntime": "direct_hooks"
+  },
+  "private": [
+    "TitleFrame",
+    "RunSession",
+    "SessionCompletion",
+    "EnemyRuntime",
+    "Renderer"
+  ]
+}

@@ -2,6 +2,11 @@
 
 namespace THPrac {
 
+#if defined(THPRAC_PORTABLE) && !defined(_MSC_VER)
+#define THPRAC_NOINLINE [[gnu::noinline]]
+#else
+#define THPRAC_NOINLINE __declspec(noinline)
+#endif
 #define SINGLETON_DEPENDENCY(...)
 #define SINGLETON(className)                        \
 public:                                             \
@@ -9,7 +14,7 @@ public:                                             \
     className& operator=(className&) = delete;      \
     className(className&&) = delete;                \
     className& operator=(className&&) = delete;     \
-    __declspec(noinline) static auto& singleton()   \
+    THPRAC_NOINLINE static auto& singleton()   \
     {                                               \
         static className* s_singleton = nullptr;    \
         if (!s_singleton)                           \

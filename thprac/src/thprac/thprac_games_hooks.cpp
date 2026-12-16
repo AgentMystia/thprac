@@ -1,3 +1,25 @@
+#include <cstring>
+#include <unordered_map>
+#define IS_KEY_DOWN(x) (((x) & 0x80) == 0x80)
+namespace THPrac {
+enum Key {
+    K_LEFT,
+    K_RIGHT,
+    K_UP,
+    K_DOWN
+};
+}
+#ifdef THPRAC_PORTABLE
+#ifdef _WIN32
+#include <Windows.h>
+#include <dinput.h>
+#else
+#include "thprac_gui_input.h"
+#endif
+#include "thprac_games_hooks.h"
+#include "thprac_utils.h"
+namespace THPrac {
+#else
 
 #include "thprac_games_hooks.h"
 #include <vector>
@@ -10,9 +32,10 @@ namespace THPrac {
 bool g_is_d3d_hooked = false;
 extern DWORD* g_gameGuiDevice;
 extern DWORD* g_gameGuiHwnd;
+#endif
 extern std::unordered_map<KeyDefine, KeyDefine, KeyDefineHashFunction> g_keybind;// launcher_cfg.cpp
 
-
+#ifndef THPRAC_PORTABLE
 #pragma region Sound
 struct SoundOpt {
     HRESULT(STDMETHODCALLTYPE* g_realCreateSoundBuffer)
@@ -832,6 +855,8 @@ void HookCreateFont(bool useCorrectJaFont, bool useCustomFont, int fontidx)
 
 #pragma endregion
 
+#endif
+
 #pragma region InputLatencyTest
 
 InputLatencyTestOpt g_input_latency_test;
@@ -876,6 +901,7 @@ bool GetLatency(double* latency)
 
 #pragma endregion
 
+#ifndef THPRAC_PORTABLE
 #pragma region Input_Joy
 extern FastRetryOpt g_fast_re_opt;
 extern InputOpt g_input_opt;
@@ -986,13 +1012,7 @@ void HookJoyInput()
 
 #pragma endregion
 
-#define IS_KEY_DOWN(x) (((x) & 0x80) == 0x80)
-enum Key {
-    K_LEFT,
-    K_RIGHT,
-    K_UP,
-    K_DOWN
-};
+
 
 void ClearInputData(bool inactivate)
 {
@@ -1308,22 +1328,27 @@ HRESULT STDMETHODCALLTYPE GetDeviceState_Changed(LPDIRECTINPUTDEVICE8 thiz, DWOR
         }
     }
 
+#else
+void GetDeviceState_Changed(uint8_t (&state)[256])
+{
+    constexpr auto num = sizeof state;
+#endif
     if (g_keybind.size() != 0) {
-        static BYTE new_keyBoardState[256] = { 0 };
+        static uint8_t new_keyBoardState[256] = { 0 };
         bool new_keyBoardState_changed[256] = { 0 };
-        memcpy_s(new_keyBoardState, num, ((BYTE*)state), num);
+        std::memcpy(new_keyBoardState, state, num);
         for (auto& bind : g_keybind) {
-            if (IS_KEY_DOWN(((BYTE*)state)[bind.second.dik])) {
+            if (IS_KEY_DOWN(((uint8_t*)state)[bind.second.dik])) {
                 new_keyBoardState[bind.first.dik] |= 0x80;
                 if (!new_keyBoardState_changed[bind.first.dik])
                     new_keyBoardState[bind.second.dik] &= (~0x80);
                 new_keyBoardState_changed[bind.first.dik] = true;
             }
         }
-        memcpy_s(((BYTE*)state), num, new_keyBoardState, num);
+        std::memcpy(state, new_keyBoardState, num);
     }
     if (g_input_opt.enable_auto_shoot) {
-        bool cur_isdown = IS_KEY_DOWN(((BYTE*)state)[g_input_opt.shoot_key_DIK]);
+        bool cur_isdown = IS_KEY_DOWN(((uint8_t*)state)[g_input_opt.shoot_key_DIK]);
         bool last_isdown = g_input_opt.last_is_auto_shoot_key_down;
         g_input_opt.last_is_auto_shoot_key_down = cur_isdown;
         if (cur_isdown && !last_isdown) {
@@ -1331,52 +1356,58 @@ HRESULT STDMETHODCALLTYPE GetDeviceState_Changed(LPDIRECTINPUTDEVICE8 thiz, DWOR
         }
         if (g_input_opt.is_auto_shooting) {
             bool is_other_down = false;
-            is_other_down |= IS_KEY_DOWN(((BYTE*)state)[DIK_Z]);
-            is_other_down |= IS_KEY_DOWN(((BYTE*)state)[DIK_X]);
-            is_other_down |= IS_KEY_DOWN(((BYTE*)state)[DIK_C]);
-            is_other_down |= IS_KEY_DOWN(((BYTE*)state)[DIK_D]);
-            is_other_down |= IS_KEY_DOWN(((BYTE*)state)[DIK_ESCAPE]);
-            is_other_down |= IS_KEY_DOWN(((BYTE*)state)[DIK_R]);
-            is_other_down |= IS_KEY_DOWN(((BYTE*)state)[DIK_Q]);
+            is_other_down |= IS_KEY_DOWN(((uint8_t*)state)[DIK_Z]);
+            is_other_down |= IS_KEY_DOWN(((uint8_t*)state)[DIK_X]);
+            is_other_down |= IS_KEY_DOWN(((uint8_t*)state)[DIK_C]);
+            is_other_down |= IS_KEY_DOWN(((uint8_t*)state)[DIK_D]);
+            is_other_down |= IS_KEY_DOWN(((uint8_t*)state)[DIK_ESCAPE]);
+            is_other_down |= IS_KEY_DOWN(((uint8_t*)state)[DIK_R]);
+            is_other_down |= IS_KEY_DOWN(((uint8_t*)state)[DIK_Q]);
             if (is_other_down) {
                 g_input_opt.is_auto_shooting = false;
             } else {
                 if (g_input_opt.is_th128) {
-                    ((BYTE*)state)[DIK_C] = 0x80;
+                    ((uint8_t*)state)[DIK_C] = 0x80;
                 } else {
-                    ((BYTE*)state)[DIK_Z] = 0x80;
+                    ((uint8_t*)state)[DIK_Z] = 0x80;
                 }
             }
         }
     }
 
     if (g_input_opt.disable_xkey) {
-        ((BYTE*)state)[DIK_X] = 0x0;
+        ((uint8_t*)state)[DIK_X] = 0x0;
     }
     if (g_input_opt.disable_xkey && g_input_opt.disable_Ckey_at_same_time) {
-        ((BYTE*)state)[DIK_C] = 0x0;
+        ((uint8_t*)state)[DIK_C] = 0x0;
     }
     if (g_input_opt.disable_shiftkey) {
-        ((BYTE*)state)[DIK_LSHIFT] = 0x0;
-        ((BYTE*)state)[DIK_RSHIFT] = 0x0;
+        ((uint8_t*)state)[DIK_LSHIFT] = 0x0;
+        ((uint8_t*)state)[DIK_RSHIFT] = 0x0;
     }
     if (g_input_opt.force_shiftkey)
     {
-        ((BYTE*)state)[DIK_LSHIFT] = 0x80;
-        ((BYTE*)state)[DIK_RSHIFT] = 0x80;
+        ((uint8_t*)state)[DIK_LSHIFT] = 0x80;
+        ((uint8_t*)state)[DIK_RSHIFT] = 0x80;
     }
     if (g_input_opt.disable_zkey) {
-        ((BYTE*)state)[DIK_Z] = 0x0;
+        ((uint8_t*)state)[DIK_Z] = 0x0;
     }
     if (g_input_opt.disable_f10_11_13) {
-        ((BYTE*)state)[DIK_F10] = 0x0;
+        ((uint8_t*)state)[DIK_F10] = 0x0;
     }
     if (g_input_opt.g_socd_setting != InputOpt::SOCD_Setting::SOCD_Default) {
-        static BYTE last_keyBoardState[256] = { 0 };
+#ifdef THPRAC_PORTABLE
+        auto& last_keyBoardState = g_input_opt.last_keyBoardState;
+        auto& cur_time = g_input_opt.cur_time;
+        auto& keyBoard_press_time = g_input_opt.keyBoard_press_time;
+#else
+        static uint8_t last_keyBoardState[256] = { 0 };
         static uint32_t cur_time = 0;
         static uint32_t keyBoard_press_time[4] = { 0 };
+#endif
 
-        BYTE* keyBoardState = (BYTE*)state;
+        uint8_t* keyBoardState = (uint8_t*)state;
         cur_time++;
 
         if (IS_KEY_DOWN(keyBoardState[DIK_LEFTARROW]) && !IS_KEY_DOWN(last_keyBoardState[DIK_LEFTARROW]))
@@ -1416,30 +1447,32 @@ HRESULT STDMETHODCALLTYPE GetDeviceState_Changed(LPDIRECTINPUTDEVICE8 thiz, DWOR
         }
     }
     if (g_fast_re_opt.fast_retry_count_down) {
-        BYTE* keyBoardState = (BYTE*)state;
+        uint8_t* keyBoardState = (uint8_t*)state;
         if (g_fast_re_opt.fast_retry_count_down <= g_fast_re_opt.fast_retry_cout_down_max)
             keyBoardState[DIK_ESCAPE] = 0x80;
         if (g_fast_re_opt.fast_retry_count_down <= 1)
             keyBoardState[DIK_R] = 0x80;
     }
-
     g_input_latency_test.Input();
+#ifndef THPRAC_PORTABLE
     return res;
+#endif
 }
 
+#ifndef THPRAC_PORTABLE
 #pragma endregion
 
 #pragma region win32Keyboard
 
 
 HRESULT STDMETHODCALLTYPE GetDeviceState_Changed(LPDIRECTINPUTDEVICE8 thiz, DWORD num, LPVOID state);
-BOOL WINAPI GetKeyboardState_Changed(PBYTE keyBoardState)
+BOOL WINAPI GetKeyboardState_Changed(Puint8_t keyBoardState)
 {
     HRESULT res;
     if (g_input_opt.g_keyboardAPI == InputOpt::KeyboardAPI::Force_dinput8KeyAPI || g_input_opt.g_keyboardAPI == InputOpt::KeyboardAPI::Force_RawInput) {
         HRESULT res_dinpu8getState = DI_OK;
-        BYTE keyboardState_dinput8[256];
-        BYTE* keyboardState = keyboardState_dinput8;
+        uint8_t keyboardState_dinput8[256];
+        uint8_t* keyboardState = keyboardState_dinput8;
         if (g_input_opt.g_keyboardAPI == InputOpt::KeyboardAPI::Force_dinput8KeyAPI) {
             if (g_input_opt.ddevice) {
                 auto pres = g_input_opt.ddevice->Poll();
@@ -1461,6 +1494,14 @@ BOOL WINAPI GetKeyboardState_Changed(PBYTE keyBoardState)
                 goto LB_FINAL;
         }
         if (res_dinpu8getState == DI_OK) {
+#else
+void GetKeyboardState_Changed(bool (&keyBoardState)[256])
+{
+    uint8_t keyboardState[256]{};
+    for (const auto& key : keyBindDefine)
+        keyboardState[key.dik] = keyBoardState[key.vk] ? 0x80 : 0;
+    GetDeviceState_Changed(keyboardState);
+#endif
             memset(keyBoardState, 0, 256);
             for (auto keydef : keyBindDefine) {
                 keyBoardState[keydef.vk] = keyboardState[keydef.dik];
@@ -1473,6 +1514,10 @@ BOOL WINAPI GetKeyboardState_Changed(PBYTE keyBoardState)
                 keyBoardState[VK_MENU] = 0x80;
             if ((keyboardState[DIK_RETURN] & 0x80) || (keyboardState[DIK_NUMPADENTER] & 0x80))
                 keyBoardState[VK_RETURN] = 0x80;
+#ifdef THPRAC_PORTABLE
+}
+}
+#else
             return TRUE;
         }
     }
@@ -1702,3 +1747,4 @@ void InitInput()
 }
 
 }
+#endif

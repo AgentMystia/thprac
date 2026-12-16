@@ -1,0 +1,140 @@
+# Materialize a target-specific translation unit. Never modify the input tree.
+function(eagler_bind_hooks output)
+    cmake_parse_arguments(ARG "" "SOURCE;TOOL" "HEADERS;OPTIONS" ${ARGN})
+    if(NOT ARG_SOURCE OR NOT ARG_TOOL OR NOT ARG_HEADERS)
+        message(FATAL_ERROR "A source file, host weaver and callback headers are required")
+    endif()
+    set(dir "${cpp_hooks}")
+    get_filename_component(unit "${ARG_SOURCE}" NAME)
+    get_filename_component(original "${ARG_SOURCE}" DIRECTORY)
+    set(dest "${CMAKE_CURRENT_BINARY_DIR}/bound/${unit}")
+    set(headers)
+    foreach(header IN LISTS ARG_HEADERS)
+        list(APPEND headers --header "${header}")
+    endforeach()
+    list(APPEND headers --header "${hook_index}")
+    add_custom_command(OUTPUT "${dest}"
+        COMMAND "${Python3_EXECUTABLE}" -B "${dir}/bind.py" "${ARG_TOOL}" "${ARG_SOURCE}" "${dest}"
+                --depfile "${dest}.d" --cxx "${CMAKE_CXX_COMPILER}" ${headers} ${ARG_OPTIONS}
+        DEPENDS "${hook_index}" "${ARG_SOURCE}" ${ARG_HEADERS} "${ARG_TOOL}" "${dir}/bind.py"
+                "${CMAKE_CURRENT_SOURCE_DIR}/mods/hooks.hpp" "${cpp_hooks}/hooks.hpp"
+        DEPFILE "${dest}.d"
+        COMMAND_EXPAND_LISTS VERBATIM)
+    set_property(SOURCE "${dest}" APPEND PROPERTY INCLUDE_DIRECTORIES "${original}" "${CMAKE_CURRENT_SOURCE_DIR}/mods")
+    set(${output} "${dest}" PARENT_SCOPE)
+endfunction()
+
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+get_filename_component(cpp_hooks "${CMAKE_CURRENT_SOURCE_DIR}/../../tools/cpp-hooks" ABSOLUTE)
+find_program(TH15_HOOK_BINDER NAMES cpp-hooks REQUIRED NO_CMAKE_FIND_ROOT_PATH)
+get_filename_component(purple "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
+set(game "${CMAKE_CURRENT_SOURCE_DIR}/web/cpp/game")
+set(plugin "${purple}/portable/th15")
+set(direct "${plugin}/direct_hooks.hpp")
+set(platform THPRAC_PORTABLE=1)
+target_compile_definitions(th15_runtime PUBLIC "${platform}")
+target_compile_features(th15 PRIVATE cxx_std_20)
+target_include_directories(th15_runtime PRIVATE "$<TARGET_PROPERTY:SDL3::SDL3,INTERFACE_INCLUDE_DIRECTORIES>" "${purple}")
+target_include_directories(th15 PRIVATE "${purple}" "${purple}/../3rdParties/rapidjson/include"
+    "${purple}/../3rdParties/rapidcsv" web/cpp/sdl desktop portable/sdl)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${plugin}/sources.json")
+file(READ "${plugin}/sources.json" manifest)
+foreach(group plugins sources private)
+    string(JSON count LENGTH "${manifest}" ${group})
+    math(EXPR last "${count} - 1")
+    foreach(i RANGE ${last})
+        string(JSON unit GET "${manifest}" ${group} ${i})
+        if(group STREQUAL "private")
+            list(APPEND private_units "${unit}")
+        else()
+            target_sources(th15 PRIVATE "${purple}/${unit}.cpp")
+            if(group STREQUAL "plugins")
+                list(APPEND plugin_sources "${purple}/${unit}.cpp")
+            endif()
+        endif()
+    endforeach()
+endforeach()
+list(POP_FRONT plugin_sources primary)
+set(plugin_args)
+foreach(unit IN LISTS plugin_sources)
+    list(APPEND plugin_args --plugin "${unit}")
+endforeach()
+set_source_files_properties("${plugin}/overlay.cpp" "${purple}/thprac_games.cpp" PROPERTIES COMPILE_DEFINITIONS IMGUI_IMPL_OPENGL_ES3)
+set(flags -DTH_NATIVE_PLATFORM=1 -DTH_ENABLE_THCRAP=1 "-D${platform}"
+    -DTH15_DEVELOPMENT_HARNESS=0 -DTH15_PRESENTATION_LAB=0 -DNOMINMAX -DWIN32_LEAN_AND_MEAN
+    "-I${game}" "-I${purple}" "-I${CMAKE_CURRENT_SOURCE_DIR}/../../common/include")
+if(CMAKE_CXX_COMPILER_TARGET)
+    list(APPEND flags "--target=${CMAKE_CXX_COMPILER_TARGET}")
+endif()
+if(CMAKE_SYSROOT)
+    list(APPEND flags "--sysroot=${CMAKE_SYSROOT}")
+endif()
+if(ANDROID)
+    list(APPEND flags -isystem "${CMAKE_SYSROOT}/usr/include/c++/v1"
+        -isystem "${CMAKE_SYSROOT}/usr/include/${CMAKE_LIBRARY_ARCHITECTURE}"
+        -isystem "${CMAKE_SYSROOT}/usr/include")
+endif()
+foreach(dir mods web/cpp web/cpp/sdl portable/sdl desktop)
+    list(APPEND flags "-I${CMAKE_CURRENT_SOURCE_DIR}/${dir}")
+endforeach()
+list(APPEND flags "-I$<JOIN:$<TARGET_PROPERTY:SDL3::SDL3,INTERFACE_INCLUDE_DIRECTORIES>,$<SEMICOLON>-I>")
+set(hook_index "${CMAKE_CURRENT_BINARY_DIR}/bound/source_hooks.hpp")
+target_include_directories(th15 PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/mods")
+function(th15_bind target file header)
+    set_property(DIRECTORY APPEND PROPERTY TH15_HOOK_UNITS "${CMAKE_CURRENT_SOURCE_DIR}/${file}.cpp")
+    set(source "${CMAKE_CURRENT_SOURCE_DIR}/${file}.cpp")
+    eagler_bind_hooks(bound SOURCE "${source}" TOOL "${TH15_HOOK_BINDER}"
+        HEADERS "${CMAKE_CURRENT_SOURCE_DIR}/desktop/Host.hpp" "${header}"
+        OPTIONS --gate ::th15::desktop::practice_enabled ${flags} ${ARGN})
+    set_source_files_properties("${source}" PROPERTIES HEADER_FILE_ONLY ON)
+    target_sources(${target} PRIVATE "${bound}")
+endfunction()
+function(bind_group target group)
+    string(JSON count LENGTH "${manifest}" ${group})
+    math(EXPR last "${count} - 1")
+    foreach(i RANGE ${last})
+        string(JSON file MEMBER "${manifest}" ${group} ${i})
+        string(JSON header GET "${manifest}" ${group} "${file}")
+        get_filename_component(unit "${file}" NAME)
+        if(header STREQUAL "direct_hooks")
+            set(header "${direct}")
+        else()
+            set(header "${CMAKE_CURRENT_SOURCE_DIR}/${header}.hpp")
+        endif()
+        set(extra)
+        if(unit IN_LIST private_units)
+            set(extra -fno-access-control)
+        endif()
+        th15_bind(${target} "${file}" "${header}" ${extra})
+    endforeach()
+endfunction()
+set_property(SOURCE "${primary}" APPEND PROPERTY COMPILE_OPTIONS -fno-access-control)
+bind_group(th15_runtime game)
+foreach(dep SDL3_ttf::SDL3_ttf nlohmann_json::nlohmann_json)
+    list(APPEND flags "-I$<JOIN:$<TARGET_PROPERTY:${dep},INTERFACE_INCLUDE_DIRECTORIES>,$<SEMICOLON>-I>")
+endforeach()
+list(APPEND flags "-I${imgui}" -DEAGLER_NATIVE_TOUCH=1)
+if(TH15_GLES_INCLUDE)
+    list(APPEND flags "-I${TH15_GLES_INCLUDE}")
+endif()
+bind_group(th15 host)
+th15_bind(th15 desktop/Main "${direct}")
+
+# Parse the plugin once. Only the executable compiles its definitions.
+get_property(units DIRECTORY PROPERTY TH15_HOOK_UNITS)
+set(host_args)
+foreach(source IN LISTS units)
+    list(APPEND host_args --host "${source}")
+endforeach()
+add_custom_command(OUTPUT "${hook_index}"
+    COMMAND "${Python3_EXECUTABLE}" -B "${cpp_hooks}/bind.py"
+            "${TH15_HOOK_BINDER}" "${primary}" "${hook_index}" ${plugin_args}
+            -fno-access-control -DIMGUI_IMPL_OPENGL_ES3
+            ${host_args} --cxx "${CMAKE_CXX_COMPILER}" --depfile "${hook_index}.d" ${flags}
+            "-I${purple}/../3rdParties/rapidjson/include" "-I${purple}/../3rdParties/rapidcsv"
+            -DIMGUI_DISABLE_WIN32_FUNCTIONS
+    DEPENDS ${units} "${primary}" ${plugin_sources} "${plugin}/sources.json"
+            "${cpp_hooks}/bind.py" "${TH15_HOOK_BINDER}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/mods/hooks.hpp" "${cpp_hooks}/hooks.hpp"
+    DEPFILE "${hook_index}.d"
+    COMMAND_EXPAND_LISTS VERBATIM)

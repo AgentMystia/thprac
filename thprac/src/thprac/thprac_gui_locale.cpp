@@ -1,10 +1,23 @@
 ﻿#include "thprac_gui_locale.h"
+#include <array>
 #include "thprac_launcher_cfg.h"
 #include <imgui.h>
 #include <imgui_freetype.h>
 
+#ifndef NOMINMAX
 #define NOMINMAX
+#endif
+#include <algorithm>
+#include <iterator>
+#include <cstring>
+#ifdef _WIN32
 #include <Windows.h>
+#else
+#include <SDL3/SDL_locale.h>
+#include <SDL3/SDL_iostream.h>
+#include <SDL3/SDL_stdinc.h>
+#include <limits>
+#endif
 
 namespace THPrac {
 bool g_isLauncher=false;
@@ -142,7 +155,14 @@ static const ImWchar __thprac_loc_range_ChineseFull[] = {
     }
     void LocaleAutoSet()
     {
+#ifdef _WIN32
         auto lang_id = GetUserDefaultUILanguage();
+#else
+        auto** preferred = SDL_GetPreferredLocales(nullptr);
+        const char* language = preferred && *preferred ? (*preferred)->language : nullptr;
+        const int lang_id = !language ? 0 : !std::strcmp(language,"zh") ? 4 : !std::strcmp(language,"ja") ? 0x11 : 9;
+        SDL_free(preferred);
+#endif
         switch (lang_id & 0x03ff) {
         case 0x4:
             __glocale_current = LOCALE_ZH_CN;
@@ -186,6 +206,7 @@ static const ImWchar __thprac_loc_range_ChineseFull[] = {
         return false;
     }
 
+#ifdef _WIN32
     struct font_info {
         const wchar_t* font_name;
         int font_index;
@@ -438,6 +459,7 @@ static const ImWchar __thprac_loc_range_ChineseFull[] = {
             0, 0, 0, 0,
             info.font_name);
     }
+#endif
     ImWchar* GetGlyphRange(int locale)
     {
         bool onlyRenderUsedFont = false;
@@ -450,22 +472,22 @@ static const ImWchar __thprac_loc_range_ChineseFull[] = {
         case LOCALE_ZH_CN:
             if (!__glocale_zh_glyphrange){
                 if (onlyRenderUsedFont) {
-                    __glocale_zh_glyphrange = (ImWchar*)malloc((_countof(baseUnicodeRanges) + _countof(__thprac_loc_range_zh)) * sizeof(ImWchar));
+                    __glocale_zh_glyphrange = (ImWchar*)malloc((std::size(baseUnicodeRanges) + std::size(__thprac_loc_range_zh)) * sizeof(ImWchar));
                     memcpy(__glocale_zh_glyphrange, baseUnicodeRanges, sizeof(baseUnicodeRanges));
-                    memcpy(__glocale_zh_glyphrange + _countof(baseUnicodeRanges), __thprac_loc_range_zh, sizeof(__thprac_loc_range_zh));
+                    std::copy_n(__thprac_loc_range_zh, std::size(__thprac_loc_range_zh), __glocale_zh_glyphrange + std::size(baseUnicodeRanges));
                 }else {
-                    __glocale_zh_glyphrange = (ImWchar*)malloc((_countof(baseUnicodeRanges) + _countof(__thprac_loc_range_ChineseFull)) * sizeof(ImWchar));
+                    __glocale_zh_glyphrange = (ImWchar*)malloc((std::size(baseUnicodeRanges) + std::size(__thprac_loc_range_ChineseFull)) * sizeof(ImWchar));
                     memcpy(__glocale_zh_glyphrange, baseUnicodeRanges, sizeof(baseUnicodeRanges));
-                    memcpy(__glocale_zh_glyphrange + _countof(baseUnicodeRanges), __thprac_loc_range_ChineseFull, sizeof(__thprac_loc_range_ChineseFull));
+                    memcpy(__glocale_zh_glyphrange + std::size(baseUnicodeRanges), __thprac_loc_range_ChineseFull, sizeof(__thprac_loc_range_ChineseFull));
                 }
             }
             glyphRange = (ImWchar*)__glocale_zh_glyphrange;
             break;
         case LOCALE_EN_US:
             if (!__glocale_en_glyphrange){
-                __glocale_en_glyphrange = (ImWchar*)malloc((_countof(baseUnicodeRanges) + 1) * sizeof(ImWchar));
+                __glocale_en_glyphrange = (ImWchar*)malloc((std::size(baseUnicodeRanges) + 1) * sizeof(ImWchar));
                 memcpy(__glocale_en_glyphrange, baseUnicodeRanges, sizeof(baseUnicodeRanges));
-                __glocale_en_glyphrange[_countof(baseUnicodeRanges)] = 0;
+                __glocale_en_glyphrange[std::size(baseUnicodeRanges)] = 0;
             }
             // glyphRange = (ImWchar*)io.Fonts->GetGlyphRangesDefault();
             glyphRange = __glocale_en_glyphrange;
@@ -473,15 +495,15 @@ static const ImWchar __thprac_loc_range_ChineseFull[] = {
         case LOCALE_JA_JP:
             if (!__glocale_jp_glyphrange){
                 if (onlyRenderUsedFont) {
-                    __glocale_jp_glyphrange = (ImWchar*)malloc((_countof(baseUnicodeRanges) + _countof(__thprac_loc_range_ja)) * sizeof(ImWchar));
+                    __glocale_jp_glyphrange = (ImWchar*)malloc((std::size(baseUnicodeRanges) + std::size(__thprac_loc_range_ja)) * sizeof(ImWchar));
                     memcpy(__glocale_jp_glyphrange, baseUnicodeRanges, sizeof(baseUnicodeRanges));
-                    memcpy(__glocale_jp_glyphrange + _countof(baseUnicodeRanges), __thprac_loc_range_ja, sizeof(__thprac_loc_range_ja));
+                    std::copy_n(__thprac_loc_range_ja, std::size(__thprac_loc_range_ja), __glocale_jp_glyphrange + std::size(baseUnicodeRanges));
                 } else {
-                    __glocale_jp_glyphrange = (ImWchar*)malloc((_countof(baseUnicodeRanges) + _countof(offsetsFrom0x4E00) * 2 + 1) * sizeof(ImWchar));
+                    __glocale_jp_glyphrange = (ImWchar*)malloc((std::size(baseUnicodeRanges) + std::size(offsetsFrom0x4E00) * 2 + 1) * sizeof(ImWchar));
                     int codepoint = 0x4e00;
                     memcpy(__glocale_jp_glyphrange, baseUnicodeRanges, sizeof(baseUnicodeRanges));
-                    ImWchar* dst = __glocale_jp_glyphrange + _countof(baseUnicodeRanges);
-                    for (int n = 0; n < _countof(offsetsFrom0x4E00); n++, dst += 2) {
+                    ImWchar* dst = __glocale_jp_glyphrange + std::size(baseUnicodeRanges);
+                    for (int n = 0; n < std::size(offsetsFrom0x4E00); n++, dst += 2) {
                         dst[0] = dst[1] = (ImWchar)(codepoint += (offsetsFrom0x4E00[n] + 1));
                     }
                     dst[0] = 0;
@@ -494,6 +516,8 @@ static const ImWchar __thprac_loc_range_ChineseFull[] = {
         }
         return glyphRange;
     }
+    static ImFont* __glocale_fonts[3] {};
+#ifdef _WIN32
     typedef HFONT(CALLBACK* font_checker)(HDC hdc, font_info& info);
     font_checker fontCheckers[] = {
         CheckFontZh,
@@ -506,7 +530,6 @@ static const ImWchar __thprac_loc_range_ChineseFull[] = {
         __thprac_loc_range_en,
         __thprac_loc_range_ja
     };
-    static ImFont* __glocale_fonts[3] {};
     void LocaleFontWarning()
     {
         if (__glocale_disabled) {
@@ -518,12 +541,16 @@ static const ImWchar __thprac_loc_range_ChineseFull[] = {
             }
         }
     }
+#else
+    const char* LocaleFontPath();
+#endif
     bool LocaleCreateFont(float font_size)
     {
         auto& io = ImGui::GetIO();
         for (unsigned int locale = 0; locale < 3; locale++) {
             // Var Definition
             void* fontData = nullptr;
+#ifdef _WIN32
             DWORD fontDataSize = 0;
 
             // Create Font and Device Context
@@ -556,26 +583,46 @@ static const ImWchar __thprac_loc_range_ChineseFull[] = {
             DeleteObject(font);
             DeleteDC(hdc);
 
+#else
+            size_t fontDataSize = 0;
+            void* bytes = SDL_LoadFile(LocaleFontPath(), &fontDataSize);
+            if (!bytes || !fontDataSize || fontDataSize > std::numeric_limits<int>::max()) {
+                SDL_free(bytes);
+                return false;
+            }
+            fontData = ImGui::MemAlloc(fontDataSize);
+            if (fontData) std::memcpy(fontData, bytes, fontDataSize);
+            SDL_free(bytes);
+            if (!fontData) return false;
+#endif
             // Add Font
             ImFontConfig fontConfig;
+#ifdef _WIN32
             fontConfig.FontNo = info.font_index;
+#endif
             fontConfig.RasterizerMultiply = 1.25;
             fontConfig.OversampleH = 5;
             fontConfig.OversampleV = 5;
 
-            float fontFinalSize = font_size * info.font_scale;
+            float fontFinalSize = font_size;
+#ifdef _WIN32
+            fontFinalSize *= info.font_scale;
+#endif
             ImWchar* glyphRange = GetGlyphRange(locale);
 
             __glocale_fonts[locale] = io.Fonts->AddFontFromMemoryTTF(fontData, fontDataSize, fontFinalSize,
                 &fontConfig, (ImWchar*)glyphRange);
+            if (!__glocale_fonts[locale]) return false;
         }
 
         ImGuiFreeType::BuildFontAtlas(io.Fonts, 0);
         LocaleSet(LocaleGet());
+#ifdef _WIN32
         LocaleFontWarning();
-
+#endif
         return true;
     }
+#ifdef _WIN32
     bool LocalAddMergeFont(float font_size, int locale, bool merge)
     {
         auto& io = ImGui::GetIO();
@@ -663,5 +710,6 @@ static const ImWchar __thprac_loc_range_ChineseFull[] = {
         io.Fonts->Clear();
         return LocaleCreateMergeFont(locale, font_size);
     }
+#endif
 }
 }

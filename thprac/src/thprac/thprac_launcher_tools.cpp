@@ -1,4 +1,17 @@
-﻿#include "thprac_launcher_tools.h"
+﻿#ifdef THPRAC_PORTABLE
+#include "thprac_launcher_tools.h"
+#include <SDL3/SDL_timer.h>
+#include "thprac_gui_components.h"
+#include "thprac_utils.h"
+#include <format>
+#include "thprac_games.h"
+#include <algorithm>
+#include <ctime>
+#include <cmath>
+namespace THPrac {
+
+#else
+#include "thprac_launcher_tools.h"
 #include "thprac_launcher_utils.h"
 #include "thprac_launcher_games.h"
 #include "thprac_launcher_main.h"
@@ -1621,9 +1634,14 @@ public:
 private:
 };
 
+#endif
 THGuiTestReactionTest::THGuiTestReactionTest()
 {
+#ifdef THPRAC_PORTABLE
+    mTimeFreq.QuadPart = static_cast<int64_t>(SDL_GetPerformanceFrequency());
+#else
     QueryPerformanceFrequency(&mTimeFreq);
+#endif
     mTestState = NOT_BEGIN;
     mTestType = PRESS;
     mTestTime = 5;
@@ -1634,8 +1652,12 @@ THGuiTestReactionTest::THGuiTestReactionTest()
 }
 bool THGuiTestReactionTest::GuiUpdate(bool ingame)
 {
+#ifdef THPRAC_PORTABLE
+    const Tick curTime {static_cast<int64_t>(SDL_GetPerformanceCounter())};
+#else
     LARGE_INTEGER curTime;
     QueryPerformanceCounter(&curTime);
+#endif
     Gui::KeyboardInputUpdate(VK_DOWN);
     Gui::KeyboardInputUpdate(VK_UP);
     Gui::KeyboardInputUpdate(VK_RIGHT);
@@ -1645,13 +1667,16 @@ bool THGuiTestReactionTest::GuiUpdate(bool ingame)
 
     ImVec2 colorBtnSz = ImVec2(ImGui::GetWindowWidth()*0.5f, ImGui::GetTextLineHeight() * 10.0f);
     ImVec2 colorBtnPos = ImVec2(ImGui::GetWindowWidth()*0.25f, ImGui::GetTextLineHeight() * 2.0f);
-    DWORD colorBtnFlag = ImGuiColorEditFlags_::ImGuiColorEditFlags_NoTooltip;
+    int colorBtnFlag = ImGuiColorEditFlags_::ImGuiColorEditFlags_NoTooltip;
     ImVec4 color_BeforeTimeReact = ImVec4(1, 0.2, 0.2, 1);
     ImVec4 color_AfterTimeReact = ImVec4(0, 1, 0.2, 1);
     ImVec4 color_WaitPress = ImVec4(1, 1, 0.2, 1);
 
     bool isKeyPressed = ImGui::IsKeyDown(37) || ImGui::IsKeyDown(38) || ImGui::IsKeyDown(39) || ImGui::IsKeyDown(40)
-        || (GetAsyncKeyState(VK_DOWN) & 0x8000) || (GetAsyncKeyState(VK_UP) & 0x8000) || (GetAsyncKeyState(VK_RIGHT) & 0x8000) || (GetAsyncKeyState(VK_LEFT) & 0x8000);
+#ifndef THPRAC_PORTABLE
+        || (GetAsyncKeyState(VK_DOWN) & 0x8000) || (GetAsyncKeyState(VK_UP) & 0x8000) || (GetAsyncKeyState(VK_RIGHT) & 0x8000) || (GetAsyncKeyState(VK_LEFT) & 0x8000)
+#endif
+        ;
     if (!ingame){
         if (ImGui::Button(S(THPRAC_BACK))) {
             Reset();
@@ -1662,11 +1687,13 @@ bool THGuiTestReactionTest::GuiUpdate(bool ingame)
     {
     case NOT_BEGIN:
     {
+#ifndef THPRAC_PORTABLE
         if (!ingame) {
             ImGui::SameLine();
             GuiCenteredText(S(THPRAC_TOOLS_REACTION_TEST));
             ImGui::Separator();
         }
+#endif
     
         ImGui::RadioButton(S(THPRAC_TOOLS_REACTION_TEST_DOWN), (int*)&mTestType, PRESS);
         ImGui::SameLine();
@@ -1679,7 +1706,11 @@ bool THGuiTestReactionTest::GuiUpdate(bool ingame)
         if (ImGui::Button(S(THPRAC_TOOLS_REACTION_TEST_BEGIN)) || ImGui::IsKeyPressed('Z') || ImGui::IsKeyPressed(VK_SHIFT)) {
             // in win 7, due to the initialize sequence, QueryPerformanceFrequency might get 0 value at the beginning, 
             // so query it every time before test begin to avoid this problem
+#ifdef THPRAC_PORTABLE
+            mTimeFreq.QuadPart = static_cast<int64_t>(SDL_GetPerformanceFrequency());
+#else
             QueryPerformanceFrequency(&mTimeFreq);
+#endif
             mTestState = WAIT_TIME;
             mCurTest = 1;
             mFrameCount = 0;
@@ -1769,7 +1800,7 @@ bool THGuiTestReactionTest::GuiUpdate(bool ingame)
             mFrameCount++;
             if (mTestState == WAIT_TIME) {
                 if (mShowProgressBar) {
-                    ImGui::ProgressBar(std::clamp(std::fabsf(static_cast<float>(((double)(mPressTime.QuadPart - curTime.QuadPart)) / ((double)mWaitTime.QuadPart))), 0.0f, 1.0f), ImVec2(0, 0), "waiting...");
+                    ImGui::ProgressBar(std::clamp(std::fabs(static_cast<float>(((double)(mPressTime.QuadPart - curTime.QuadPart)) / ((double)mWaitTime.QuadPart))), 0.0f, 1.0f), ImVec2(0, 0), "waiting...");
                 }
                 ImGui::SetCursorPos(ImVec2(ImGui::GetCursorPosX() + colorBtnPos.x, ImGui::GetCursorPosY() + colorBtnPos.y));
                 ImGui::ColorButton("color", color_BeforeTimeReact, colorBtnFlag, colorBtnSz);
@@ -1854,7 +1885,11 @@ bool THGuiTestReactionTest::GuiUpdate(bool ingame)
 
 void THGuiTestReactionTest::Reset()
 {
+#ifdef THPRAC_PORTABLE
+    mTimeFreq.QuadPart = static_cast<int64_t>(SDL_GetPerformanceFrequency());
+#else
     QueryPerformanceFrequency(&mTimeFreq);
+#endif
     mTestState = NOT_BEGIN;
     mTestType = PRESS;
     mTestTime = 5;
@@ -1865,6 +1900,10 @@ void THGuiTestReactionTest::Reset()
     mFrameCounts = {};
 }
 
+
+#ifdef THPRAC_PORTABLE
+}
+#else
 
 class THGuiRollPlayer {
 public:
@@ -2400,3 +2439,4 @@ void LauncherToolsGuiSwitch(const char* gameStr)
     THToolsGui::singleton().Switch(gameStr);
 }
 }
+#endif

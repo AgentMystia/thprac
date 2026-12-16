@@ -7,6 +7,9 @@
 #include <vector>
 #include <unordered_map>
 #include <optional>
+#ifdef THPRAC_PORTABLE
+#include <span>
+#endif
 #define BOSS_MOVE_DOWN_RANGE_INIT 0.5
 
 struct IDirect3DDevice8;
@@ -16,8 +19,13 @@ namespace THPrac {
     void GameUpdateOuter(ImDrawList* p, int ver);
     void FastRetry(int thprac_mode);
 
+#ifdef THPRAC_PORTABLE
+    ImTextureID ReadImage(const char* fileName, const unsigned char* srcData, size_t srcSz, ImVec2* sizeOut = nullptr);
+    void ReleaseCursor();
+#else
     ImTextureID ReadImage(DWORD dxVer, DWORD device, LPCSTR name, LPCSTR srcData, size_t srcSz);
 
+#endif
     struct AdvancedGameOptions
     {
         int th18_cards[6] = {0}; // card for st1,2,3,4,5,7
@@ -72,6 +80,7 @@ namespace THPrac {
         KeyRectStyle keyboard_style;
     };
     extern AdvancedGameOptions g_adv_igi_options;
+#ifndef THPRAC_PORTABLE
 
 struct Float2 {
     float x;
@@ -117,14 +126,25 @@ struct ThList {
 
 #pragma region Gui Wrapper
 
+#endif
 enum game_gui_impl {
+#ifdef THPRAC_PORTABLE
+    IMPL_SDL_GL
+#else
     IMPL_WIN32_DX8,
     IMPL_WIN32_DX9
+#endif
 };
+#ifdef THPRAC_PORTABLE
+void InitHook(int ver);
+extern ImGuiContext* g_gameGuiContext;
+bool GameGuiInit(Gui::ingame_input_gen_t input_gen, intptr_t reg1, intptr_t reg2, intptr_t reg3 = 0);
+#else
 void SetDpadHook(uintptr_t addr, size_t instr_len);
     void GameGuiInit(game_gui_impl impl, int device, int hwnd_addr,
     Gui::ingame_input_gen_t input_gen, int reg1, int reg2, int reg3 = 0,
     int wnd_size_flag = -1, float x = 640.0f, float y = 480.0f);
+#endif
 extern int GameGuiProgress;
 void GameGuiBegin(game_gui_impl impl, bool game_nav = true);
 void GameGuiEnd(bool draw_cursor = false);
@@ -146,6 +166,7 @@ struct adv_opt_ctx {
 
     bool all_clear_bonus = false;
 
+#ifndef THPRAC_PORTABLE
     typedef bool __stdcall oilp_set_fps_t(int fps);
     oilp_set_fps_t* oilp_set_game_fps = NULL;
     oilp_set_fps_t* oilp_set_replay_skip_fps = NULL;
@@ -153,14 +174,19 @@ struct adv_opt_ctx {
 
     typedef void __stdcall oilp_set_renderer_t(void (*updatefunc)());
     oilp_set_renderer_t* oilp_set_renderer = NULL;
+#endif
 };
 
+#ifndef THPRAC_PORTABLE
 void MsgBox(UINT type, const char* title, const char* msg, const char* msg2 = nullptr, HWND owner = nullptr);
 void OILPInit(adv_opt_ctx& ctx);
+#endif
 void CenteredText(const char* text, float wndX);
 float GetRelWidth(float rel);
 float GetRelHeight(float rel);
+#ifndef THPRAC_PORTABLE
 void CalcFileHash(const wchar_t* file_name, uint64_t hash[2]);
+#endif
 template <th_glossary_t name, bool default_expand = true>
 static bool BeginOptGroup()
 {
@@ -175,8 +201,10 @@ inline void EndOptGroup()
 {
     ImGui::Unindent();
 }
+#ifndef THPRAC_PORTABLE
 typedef void __stdcall FPSHelperCallback(int32_t);
 int FPSHelper(adv_opt_ctx& ctx, bool repStatus, bool vpFast, bool vpSlow, FPSHelperCallback* callback);
+#endif
 bool GameFPSOpt(adv_opt_ctx& ctx, bool replay = true);
 bool GameplayOpt(adv_opt_ctx& ctx);
 void AboutOpt(const char* thanks_text = nullptr);
@@ -325,6 +353,10 @@ static bool ElBgmTestTemp(bool hotkey_status, bool practice_status,
 
 #pragma region Replay System
 
+#ifdef THPRAC_PORTABLE
+bool ReplaySaveParam(std::vector<uint8_t>& file, const std::string& param, size_t fileLimit = UINT32_MAX);
+bool ReplayLoadParam(const std::vector<uint8_t>& file, std::string& param);
+#else
 typedef void*(__cdecl* p_malloc)(size_t size);
 
 enum class ReplayClearResult { Cleared, NoParams, Error };
@@ -332,6 +364,7 @@ bool ReplaySaveParam(const wchar_t* rep_path, const std::string& param);
 bool ReplayLoadParam(const wchar_t* rep_path, std::string& param);
 ReplayClearResult ReplayClearParam(const wchar_t* rep_path);
 bool CloneReplayWithParams(const std::wstring& rep_path, const std::string& param, const wchar_t* gameId, HWND window);
+#endif
 
 #pragma endregion
 
@@ -451,6 +484,7 @@ bool CloneReplayWithParams(const std::wstring& rep_path, const std::string& para
 
 #pragma endregion
 
+#ifndef THPRAC_PORTABLE
 #pragma region Config Codes
 
 template <size_t maxLen = 12>
@@ -477,10 +511,15 @@ const char* GetTrimmedClipboardText()
 bool ValidateConfigCode(const char* input, size_t length = 12);
 #pragma endregion
 
+#endif
+
 #pragma region Virtual File System
 class VFile {
 public:
     VFile() = default;
+#ifdef THPRAC_PORTABLE
+    bool valid = true;
+#endif
 
     void SetFile(void* buffer, size_t size)
     {
@@ -490,8 +529,12 @@ public:
     }
     void SetPos(size_t pos)
     {
-        if (pos >= mSize)
+        if (pos >= mSize) {
+#ifdef THPRAC_PORTABLE
+            valid = false;
+#endif
             return;
+        }
         mPos = pos;
     }
     size_t GetPos()
@@ -506,8 +549,15 @@ public:
     template <typename T>
     VFile& operator<<(T data)
     {
+#ifdef THPRAC_PORTABLE
+        if (!valid || mPos > mSize || sizeof(T) > mSize - mPos)
+            valid = false;
+        else
+            Write(&data, sizeof(T));
+#else
         *(T*)(mBuffer + mPos) = data;
         mPos += sizeof(T);
+#endif
         return *this;
     }
     template <typename T>
@@ -516,13 +566,19 @@ public:
         Read(&data, sizeof(T));
         return *this;
     }
+#ifdef THPRAC_PORTABLE
+    template <typename Offset, typename T>
+    VFile& operator<<(std::pair<Offset, T> data)
+#else
     template <typename T>
     VFile& operator<<(std::pair<size_t, T> data)
+#endif
     {
         SetPos(data.first);
         operator<<(data.second);
         return *this;
     }
+#ifndef THPRAC_PORTABLE
     template <typename T>
     VFile& operator<<(std::pair<int, T> data)
     {
@@ -537,12 +593,14 @@ public:
         return *this;
     }
 
+#endif
 private:
     uint8_t* mBuffer = nullptr;
     size_t mSize = 0;
     size_t mPos = 0;
 };
 
+#ifndef THPRAC_PORTABLE
 // Typedef
 enum VFS_TYPE {
     VFS_TH11,
@@ -650,12 +708,33 @@ static inline constexpr T garbage_value(void)
 
 #pragma endregion
 
+#endif
+
 #pragma region ECL Helper
 
 class ECLHelper : public VFile {
 public:
     ECLHelper() = default;
 
+#ifdef THPRAC_PORTABLE
+    void SetBaseAddr(std::span<std::span<uint8_t>> files)
+    {
+        mPtrToBuffer = files;
+        SetFile(0);
+    }
+    void SetFile(unsigned int ordinal)
+    {
+        if (ordinal >= mPtrToBuffer.size()) {
+            valid = false;
+            return;
+        }
+        const auto file = mPtrToBuffer[ordinal];
+        VFile::SetFile(file.data(), file.size());
+    }
+
+private:
+    std::span<std::span<uint8_t>> mPtrToBuffer;
+#else
     void SetBaseAddr(void* addr)
     {
         mPtrToBuffer = (uint8_t*)addr;
@@ -668,6 +747,7 @@ public:
 
 private:
     uint8_t* mPtrToBuffer = nullptr;
+#endif
 };
 
 template <typename T>
@@ -680,6 +760,7 @@ typedef void (*ecl_patch_func)(ECLHelper& ecl);
 
 #pragma endregion
 
+#ifndef THPRAC_PORTABLE
 #pragma region Quick Config
 
 typedef void __stdcall QuickCfgHotkeyCallback(std::string&, bool);
@@ -770,4 +851,5 @@ void StageWarpsApply(stage_warps_t& warps, std::vector<unsigned int>& in_warp, e
 bool GameState_Assert(bool cond);
 
 #pragma endregion
+#endif
 }

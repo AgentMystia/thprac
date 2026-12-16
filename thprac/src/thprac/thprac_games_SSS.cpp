@@ -1,3 +1,8 @@
+#ifdef THPRAC_PORTABLE
+#include <format>
+#include "thprac_games.h"
+#include "Renderer.hpp"
+#else
 #include "thprac_games_dx9.h"
 #include "thprac_games_hooks.h"
 #include <imgui.h>
@@ -7,6 +12,7 @@
 #include <format>
 #include "thprac_games.h"
 
+#endif
 namespace THPrac {
 extern bool g_is_d3d_hooked;
 namespace SSS {
@@ -25,7 +31,22 @@ namespace SSS {
     bool g_th20_change_stone = false;
     void TH20_ChangeStone();
 
+#ifdef THPRAC_PORTABLE
+    void ReleaseTexture()
+    {
+        auto& opt=g_blind_view_opt;
+        if (opt.blind_texture) {
+            if (auto* renderer = touhou::sdl::current())
+                renderer->release_imgui_texture(uint32_t(reinterpret_cast<uintptr_t>(opt.blind_texture)));
+            opt.blind_texture=nullptr;
+        }
+        opt.is_texture_failed=false;
+    }
+
+    void RenderBlindView(ImVec2 plpos,ImVec2 plpos_ofs,ImVec2 stagepos,float zoom)
+#else
     void RenderBlindView(int dx_ver, DWORD device, ImVec2 plpos, ImVec2 plpos_ofs, ImVec2 stagepos, float zoom)
+#endif
     {
         if (g_blind_view_opt.blind_view) {
             static const unsigned char blind_file[] = {
@@ -324,7 +345,11 @@ namespace SSS {
             ImVec2 texture_size = { 128.0f, 128.0f };
             auto p = ImGui::GetBackgroundDrawList();
             if (!g_blind_view_opt.blind_texture && !g_blind_view_opt.is_texture_failed) {
+#ifdef THPRAC_PORTABLE
+                g_blind_view_opt.blind_texture = ReadImage("blind.png", blind_file, sizeof(blind_file));
+#else
                 g_blind_view_opt.blind_texture = ReadImage(dx_ver, device, "blind.png", (char*)blind_file, sizeof(blind_file));
+#endif
                 if (!g_blind_view_opt.blind_texture)
                     g_blind_view_opt.is_texture_failed = true;
             }
@@ -408,14 +433,17 @@ namespace SSS {
         //        VirtualProtect((LPVOID)(addr + 1), 4, oldProtect, &oldProtect);
         //    }
         //}
+#ifndef THPRAC_PORTABLE
         if (!g_is_d3d_hooked) {
             return;
         }
         static HookCtx* hook1 = nullptr;
+#endif
         if (ImGui::Button("ass bullet"))
         {
             if (!g_flip_screen_y) {
                 g_flip_screen_y = true;
+#ifndef THPRAC_PORTABLE
                 if (!hook1)
                 {
                     switch (ver) {
@@ -429,11 +457,14 @@ namespace SSS {
                     hook1->Setup();
                 }
                 hook1->Enable();
+#endif
             }
             else
             {
                 g_flip_screen_y = false;
+#ifndef THPRAC_PORTABLE
                 hook1->Disable();
+#endif
             }
         }
     }
@@ -447,8 +478,12 @@ namespace SSS {
         ImGui::DragFloat(S(THPRAC_BLIND_SZ), &g_blind_view_opt.blind_size, 1.0f, 20.0f, 600.0f);
         ImGui::SameLine();
         if (ImGui::Button(std::format("{}##blind_reload", S(THPRAC_INGAMEINFO_TH06_SHOW_HITBOX_RELOAD)).c_str())) {
+#ifdef THPRAC_PORTABLE
+            ReleaseTexture();
+#else
             g_blind_view_opt.blind_texture = NULL;
             g_blind_view_opt.is_texture_failed = false;
+#endif
         }
     }
 
@@ -466,18 +501,25 @@ void SSS_UI(int version)
             FlipY_UI(version);
             BlindViewUI(version);
             break;
+#ifndef THPRAC_PORTABLE
         case 20: {
             ImGui::Checkbox(S(THPRAC_CHG_STONE), &g_th20_change_stone);
             ImGui::SameLine();
             HelpMarker(S(THPRAC_CHG_STONE_DESC));
         }
+#endif
         }
     }
 }
 
+#ifdef THPRAC_PORTABLE
+void SSS_Update(int ver, ImVec2 player)
+#else
 void SSS_Update(int ver)
+#endif
 {
     switch (ver) {
+#ifndef THPRAC_PORTABLE
     case 6:
         if (*(DWORD*)(0x6C6EA4) == 2)
             RenderBlindView(8, *(DWORD*)0x6c6d20, *(ImVec2*)(0x6CAA68), { 0.0f, 0.0f }, { 32.0f, 16.0f }, 1.0f);
@@ -490,7 +532,12 @@ void SSS_Update(int ver)
         if (*(DWORD*)0x004B4514)
             RenderBlindView(9, *(DWORD*)(0x4ce8f0), *(ImVec2*)(*(DWORD*)0x004B4514 + 0x97C), { 192.0f, 0.0f }, { 32.0f, 16.0f }, ImGui::GetIO().DisplaySize.x / 640.0f);
         break;
+#endif
     case 15:
+#ifdef THPRAC_PORTABLE
+        RenderBlindView(player, { 192.0f, 0.0f }, { 32.0f, 16.0f }, ImGui::GetIO().DisplaySize.x / 640.0f);
+        break;
+#else
         if (*(DWORD*)0x004E9BB8)
             RenderBlindView(9, *(DWORD*)(0x4e77d8), *(ImVec2*)(*(DWORD*)0x004E9BB8 + 0x618), { 192.0f, 0.0f }, { 32.0f, 16.0f }, ImGui::GetIO().DisplaySize.x / 640.0f);
         break;
@@ -498,8 +545,10 @@ void SSS_Update(int ver)
         if (g_th20_change_stone) {
             TH20_ChangeStone();
         }
+#endif
     }
 }
+#ifndef THPRAC_PORTABLE
 
 
 
@@ -609,5 +658,6 @@ void TH20_ChangeStone()
     }
 }
 
+#endif
 }
 }

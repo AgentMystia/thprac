@@ -28,8 +28,10 @@ namespace Gui {
     bool LocaleInitFromCfg();
 
     bool LocaleCreateFont(float font_size);
+#ifdef _WIN32
     bool LocaleCreateMergeFont(locale_t locale, float font_size);
     bool LocaleRecreateMergeFont(locale_t locale, float font_size);
+#endif
 
 // TODO: These can't be refactored into functions as-is, because they depend on
 // the current game's namespace being active where they're used. Fixing this

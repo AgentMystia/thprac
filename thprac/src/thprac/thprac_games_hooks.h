@@ -1,9 +1,20 @@
 #pragma once
+#include <cstdint>
+#ifndef THPRAC_PORTABLE
 #include <Windows.h>
 #include <imgui.h>
 #include <dinput.h>
+#endif
+
 
 namespace THPrac {
+struct FastRetryOpt {
+    static constexpr int fast_retry_cout_down_max = 15;
+    bool enable_fast_retry = false;
+    int fast_retry_count_down = 0;
+};
+
+#ifndef THPRAC_PORTABLE
     bool BGMPitchChanger();
     void ChangeBGMSpeed(float speed, float pitch_ofs);
     void HookBGMSpeed(bool is_hook, bool no_change_pitch);
@@ -11,18 +22,15 @@ namespace THPrac {
     void HookCreateFont(bool useCorrectJaFont, bool useCustomFont,int fontidx);
 
     
-    struct FastRetryOpt {
-        // fast re
-        static constexpr int fast_retry_cout_down_max = 15;
-        bool enable_fast_retry = false;
-        int fast_retry_count_down = 0;
-};
-
-    struct InputOpt {
+#endif
+    struct InputOpt
+    {
+#ifndef THPRAC_PORTABLE
     // raw input
     BYTE fake_di_State[256] = { 0 };
     bool is_ri_inited = false;
 
+#endif
     // auto shoot
     bool enable_auto_shoot = false;
     int shoot_key_DIK = -1;
@@ -46,7 +54,25 @@ namespace THPrac {
     enum class SOCD_Setting { SOCD_Default = 0,
         SOCD_2,
         SOCD_N };
-    SOCD_Setting g_socd_setting;
+    SOCD_Setting g_socd_setting = SOCD_Setting::SOCD_Default;
+#ifdef THPRAC_PORTABLE
+    bool g_enable_keyhook = false;
+    uint8_t last_keyBoardState[256]{};
+    uint32_t cur_time = 0;
+    uint32_t keyBoard_press_time[4]{};
+    void reset()
+    {
+        is_auto_shooting = last_is_auto_shoot_key_down = false;
+        for (auto& key : last_keyBoardState) key = 0;
+        for (auto& time : keyBoard_press_time) time = 0;
+        cur_time = 0;
+    }
+};
+    extern InputOpt g_input_opt;
+    extern FastRetryOpt g_fast_re_opt;
+    void GetDeviceState_Changed(uint8_t (&state)[256]);
+    void GetKeyboardState_Changed(bool (&keyBoardState)[256]);
+#else
 
     bool use_get_device_data = false;
 
@@ -97,6 +123,7 @@ namespace THPrac {
     (DWORD dwUserIndex, void* pState);
 };
 
+#endif
     struct InputLatencyTestOpt {
         bool test_input_latency = false;
         int clockid;
@@ -107,12 +134,16 @@ namespace THPrac {
         double GetLatency();
     };
 
+#ifdef THPRAC_PORTABLE
+    extern InputLatencyTestOpt g_input_latency_test;
+#else
     void HookJoyInput();
     void HookKeyboardInput();
     void SetDinput8DeviceData();
     void InitInput();
-    void EnableInputLatencyTest(bool is_enable);
     void ClearInputData(bool inactivate);
-    bool GetLatency(double* latency);
     void GetRawInput(DWORD hraw);
+#endif
+    void EnableInputLatencyTest(bool is_enable);
+    bool GetLatency(double* latency);
     }

@@ -1,4 +1,20 @@
-﻿#include "thprac_launcher_cfg.h"
+﻿#ifdef THPRAC_PORTABLE
+#include <array>
+#include <format>
+#include <stdexcept>
+#include <unordered_map>
+#include <vector>
+#include <imgui.h>
+#include <SDL3/SDL_log.h>
+#include <SDL3/SDL_filesystem.h>
+#include <SDL3/SDL_iostream.h>
+#include <memory>
+#include <rapidjson/prettywriter.h>
+#include "thprac_launcher_cfg.h"
+#include "thprac_utils.h"
+namespace THPrac {
+#else
+#include "thprac_launcher_cfg.h"
 #include "thprac_gui_locale.h"
 #include "thprac_launcher_main.h"
 #include "thprac_launcher_games.h"
@@ -32,13 +48,20 @@ extern HMODULE hWininet;
 
 namespace THPrac {
 extern HHOOK g_hKeyboardHook;
+#endif
 
+#if defined(THPRAC_PORTABLE) && !defined(_WIN32)
+static std::string gCfgPath;
+static bool gCfgReadOnly = false;
+#else
 std::wstring* gCfgPath = nullptr;
 int gCfgIsLocalDir = 0;
 bool gCfgLocalBackupAvaliable = false;
 bool gCfgReadOnly = false;
 HANDLE gCfgHnd = INVALID_HANDLE_VALUE;
+#endif
 rapidjson::Document gCfgJson;
+#ifndef THPRAC_PORTABLE
 
 void LauncherAquireDataDirVar()
 {
@@ -82,12 +105,17 @@ std::wstring LauncherGetDataDir()
 
     return *gCfgPath;
 }
+#endif
 
 bool LauncherCfgWrite()
 {
+#if defined(THPRAC_PORTABLE) && !defined(_WIN32)
+    if (gCfgPath.empty()) return false;
+#else
     if (gCfgHnd == INVALID_HANDLE_VALUE) {
         return false;
     }
+#endif
 
     rapidjson::StringBuffer sb;
     rapidjson::PrettyWriter<rapidjson::StringBuffer> writer(sb);
@@ -95,16 +123,27 @@ bool LauncherCfgWrite()
 
     auto jsonStr = sb.GetString();
     auto jsonStrLen = strlen(jsonStr);
+#if defined(THPRAC_PORTABLE) && !defined(_WIN32)
+    return SDL_SaveFile(gCfgPath.c_str(), jsonStr, jsonStrLen);
+#else
     DWORD bytesProcessed;
     SetFilePointer(gCfgHnd, 0, nullptr, FILE_BEGIN);
     SetEndOfFile(gCfgHnd);
     return WriteFile(gCfgHnd, jsonStr, jsonStrLen, &bytesProcessed, nullptr);
+#endif
 }
 rapidjson::Document& LauncherCfgGet()
 {
     return gCfgJson;
 }
 
+#if defined(THPRAC_PORTABLE) && !defined(_WIN32)
+void CreateNewSettingFile(const std::string& newVerFile, const std::string& oldVerFile)
+{
+    if (!SDL_GetPathInfo(newVerFile.c_str(), nullptr) && SDL_GetPathInfo(oldVerFile.c_str(), nullptr))
+        SDL_CopyFile(oldVerFile.c_str(), newVerFile.c_str());
+}
+#else
 void CreateNewSettingFile(const std::wstring& newVerFile, const std::wstring& oldVerFile)
 {
     DWORD attr = GetFileAttributesW(newVerFile.c_str());
@@ -118,9 +157,22 @@ void CreateNewSettingFile(const std::wstring& newVerFile, const std::wstring& ol
     CopyFileW(oldVerFile.c_str(), newVerFile.c_str(), TRUE);
     return;
 }
-
+#endif
 bool LauncherCfgInit(bool noCreate)
 {
+#if defined(THPRAC_PORTABLE) && !defined(_WIN32)
+    if (!gCfgPath.empty()) return true;
+    const auto dataDir = LauncherGetDataDir();
+    SDL_CreateDirectory(dataDir.c_str());
+    const auto jsonPath = dataDir + "thpracP.json";
+    CreateNewSettingFile(jsonPath, dataDir + "thprac.json");
+    size_t fileSize = 0;
+    std::unique_ptr<void, decltype(&SDL_free)> buffer(SDL_LoadFile(jsonPath.c_str(), &fileSize), SDL_free);
+    if (!buffer && (noCreate || SDL_GetPathInfo(jsonPath.c_str(), nullptr))) return false;
+    gCfgPath = jsonPath;
+    gCfgReadOnly = noCreate;
+    const char* fileBuffer = buffer ? static_cast<const char*>(buffer.get()) : "";
+#else
     if (gCfgHnd != INVALID_HANDLE_VALUE) {
         return true;
     }
@@ -139,14 +191,34 @@ bool LauncherCfgInit(bool noCreate)
 
     DWORD bytesProcessed;
     auto fileSize = GetFileSize(gCfgHnd, nullptr);
-    auto fileBuffer = malloc(fileSize + 1);
-    memset(fileBuffer, 0, fileSize + 1);
-    if (!ReadFile(gCfgHnd, fileBuffer, fileSize, &bytesProcessed, nullptr)) {
+#ifdef THPRAC_PORTABLE
+    gCfgReadOnly = noCreate;
+    if (fileSize == INVALID_FILE_SIZE) {
+        LauncherCfgClose();
         return false;
     }
+    std::vector<char> buffer(size_t(fileSize) + 1);
+    auto fileBuffer = buffer.data();
+#else
+    auto fileBuffer = malloc(fileSize + 1);
+    memset(fileBuffer, 0, fileSize + 1);
+#endif
+    if (!ReadFile(gCfgHnd, fileBuffer, fileSize, &bytesProcessed, nullptr)) {
+#ifdef THPRAC_PORTABLE
+        LauncherCfgClose();
+#endif
+        return false;
+    }
+#endif
 
     if (gCfgJson.Parse((const char*)fileBuffer, fileSize + 1).HasParseError()) {
         gCfgJson.SetObject();
+#ifdef THPRAC_PORTABLE
+        if (noCreate) {
+            LauncherCfgClose();
+            return false;
+        }
+#endif
         return LauncherCfgWrite();
     }
 
@@ -155,6 +227,13 @@ bool LauncherCfgInit(bool noCreate)
 }
 void LauncherCfgClose()
 {
+#if defined(THPRAC_PORTABLE) && !defined(_WIN32)
+    if (!gCfgPath.empty()) {
+        if (!gCfgReadOnly) LauncherCfgWrite();
+        gCfgPath.clear();
+        gCfgReadOnly = false;
+    }
+#else
     if (gCfgHnd != INVALID_HANDLE_VALUE) {
         if (!gCfgReadOnly) {
             LauncherCfgWrite();
@@ -165,8 +244,10 @@ void LauncherCfgClose()
         delete gCfgPath;
         gCfgPath = nullptr;
     }
+#endif
 }
 
+#ifndef THPRAC_PORTABLE
 rapidjson::Value& GetCfgSettingsJson()
 {
     if (gCfgJson.HasMember("settings")) {
@@ -180,6 +261,7 @@ rapidjson::Value& GetCfgSettingsJson()
     }
     return gCfgJson["settings"];
 }
+#endif
 bool LauncherSettingGet(const char* name, int& valueOut)
 {
     if (gCfgJson.IsObject() && gCfgJson.HasMember("settings") && gCfgJson["settings"].IsObject()) {
@@ -256,6 +338,7 @@ bool LauncherSettingGet(const char* name, std::string& valueOut)
         return false;
     }
 }
+#ifndef THPRAC_PORTABLE
 void LauncherSettingSet(const char* name, int valueIn)
 {
     auto& settingsJson = GetCfgSettingsJson();
@@ -346,6 +429,7 @@ void LauncherSettingSet(const char* name, const std::string valueIn)
     LauncherSettingSet(name, valueIn.c_str());
 }
 
+#endif
 std::unordered_map<KeyDefine, KeyDefine, KeyDefineHashFunction> g_keybind;
 void LauncherSettingGet_KeyBind()
 {
@@ -355,6 +439,9 @@ void LauncherSettingGet_KeyBind()
         {
             auto keybind_arr = settingsJson["keybind"].GetArray();
             for (auto& keybind : keybind_arr){
+#ifdef THPRAC_PORTABLE
+                if (!keybind.IsObject()) continue;
+#endif
                 if (keybind.HasMember("from") && keybind["from"].IsString() && keybind.HasMember("to") && keybind["to"].IsString()) {
                     std::string keyname1 = keybind["from"].GetString();
                     std::string keyname2 = keybind["to"].GetString();
@@ -374,6 +461,7 @@ void LauncherSettingGet_KeyBind()
     return;
 }
 
+#ifndef THPRAC_PORTABLE
 void LauncherSettingSet_KeyBind()
 {
     auto& settingsJson = GetCfgSettingsJson();
@@ -395,7 +483,12 @@ void LauncherSettingSet_KeyBind()
 }
 
 
+#endif
+#if defined(THPRAC_PORTABLE) && !defined(_WIN32)
+bool SetTheme(int themeId, const char* userThemeName)
+#else
 bool SetTheme(int themeId, const wchar_t* userThemeName)
+#endif
 {
     switch (themeId) {
     case 0:
@@ -415,7 +508,11 @@ bool SetTheme(int themeId, const wchar_t* userThemeName)
     if (userThemeName == nullptr)
         return true; // TODO: Should we return false instead?
 
+#if defined(THPRAC_PORTABLE) && !defined(_WIN32)
+    const auto filename = LauncherGetDataDir() + "themes/" + userThemeName;
+#else
     std::wstring filename = LauncherGetDataDir() + L"themes\\" + userThemeName;
+#endif
     rapidjson::Document theme;
     auto getColor = [&filename, &theme](const char *const colorName) -> ImVec4 {
         using std::runtime_error, std::format;
@@ -436,7 +533,7 @@ bool SetTheme(int themeId, const wchar_t* userThemeName)
             } else if (jsonVec[i].IsString()) {
                 channels[i] = std::stof(jsonVec[i].GetString());
             } else {
-                throw runtime_error(format("%s: wrong format", colorName));
+                throw runtime_error(format("{}: wrong format", colorName));
             }
         }
 
@@ -449,6 +546,9 @@ bool SetTheme(int themeId, const wchar_t* userThemeName)
             throw std::runtime_error("File not found");
         if (theme.Parse((char*)file.fileMapView, file.fileSize).HasParseError())
             throw std::runtime_error("Invalid JSON (TODO: describe how)");
+#ifdef THPRAC_PORTABLE
+        if (!theme.IsObject()) throw std::runtime_error("Invalid theme object");
+#endif
 
         ImVec4 colors[ImGuiCol_COUNT];
         #define GET_COLOR(color) \
@@ -511,10 +611,15 @@ bool SetTheme(int themeId, const wchar_t* userThemeName)
         #undef GET_COLOR
         ImGuiStyle& style = ImGui::GetStyle();
         memcpy(style.Colors, colors, sizeof(colors));
+#ifdef THPRAC_PORTABLE
+    } catch (const std::exception& err) {
+        SDL_Log("Failed to load theme: %s", err.what());
+#else
     } catch (std::runtime_error err) {
         std::wstring err_desc = L"Failed to load theme ";
         err_desc.append(filename).append(L"\r\n").append(utf8_to_utf16(err.what()));
         MessageBoxW(nullptr, err_desc.c_str(), L"Failed to load theme", MB_ICONERROR);
+#endif
         ImGui::StyleColorsDark();
         // TODO: Should we return false at this point?
     }
@@ -522,6 +627,9 @@ bool SetTheme(int themeId, const wchar_t* userThemeName)
     return true;
 }
 
+#ifdef THPRAC_PORTABLE
+}
+#else
 template <typename T>
 class THSetting {
 public:
@@ -3017,3 +3125,4 @@ void LauncherCloseHotkeyRebindListeners()
 
 
 }
+#endif

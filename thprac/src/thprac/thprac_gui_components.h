@@ -5,18 +5,25 @@
 #include <initializer_list>
 #include <utility>
 #include <cstdint>
-#ifndef THPRAC_PORTABLE
+#ifndef NOMINMAX
 #define NOMINMAX
+#endif
+#ifdef _WIN32
 #include <Windows.h>
+#endif
+#include <algorithm>
+#include <cstring>
+#include <climits>
 
+#ifndef THPRAC_PORTABLE
 #include "thprac_gui_impl_win32.h"
 #endif
 #include "thprac_gui_input.h"
 #include "thprac_gui_locale.h"
 #ifndef THPRAC_PORTABLE
 #include "thprac_hook.h"
-#include "utils/utils.h"
 #endif
+#include "utils/utils.h"
 
 namespace THPrac {
 void HelpMarker(const char* desc);
@@ -30,13 +37,6 @@ ImVec2 ImScaleCenter();
 void ImScaleEnd(float scaleX, float scaleY, ImVec2 center = ImScaleCenter());
 
 namespace Gui {
-#ifdef THPRAC_PORTABLE
-    // Hosts supply logical key events through InGameInputGet.
-    // Use the same indices when the platform has no Win32 key definitions.
-#ifndef VK_LEFT
-    enum { VK_LEFT = 37, VK_UP, VK_RIGHT, VK_DOWN, VK_LSHIFT = 160 };
-#endif
-#endif
     class GameGuiWnd {
     public:
         struct Viewport {
@@ -629,7 +629,6 @@ namespace Gui {
         bool operator()();
     };
 
-#ifndef THPRAC_PORTABLE
     class GuiHotKey {
         // private:
     protected:
@@ -639,13 +638,16 @@ namespace Gui {
         const char* mKeyText = nullptr;
         int mKey;
         bool mStatus = false;
+#ifndef THPRAC_PORTABLE
         HookSlice mHooks;
+#endif
         float mXOffset1 = 0.0f;
         float mXOffset2 = 0.0f;
 
     protected:
         bool OnWidgetUpdate();
     public:
+#ifndef THPRAC_PORTABLE
         GuiHotKey(th_glossary_t text_ref, const char* key_text, int vkey, HookSlice hooks)
             : mTextRef(text_ref)
             , mKeyText(key_text)
@@ -686,11 +688,14 @@ namespace Gui {
             }
         }
 
+#endif
         GuiHotKey(th_glossary_t text_ref, const char* key_text, int vkey) 
             : mTextRef(text_ref)
             , mKeyText(key_text)
             , mKey(vkey)
+#ifndef THPRAC_PORTABLE
             , mHooks({})
+#endif
         {
         }
 
@@ -698,7 +703,9 @@ namespace Gui {
             : mText(text)
             , mKeyText(key_text)
             , mKey(vkey)
+#ifndef THPRAC_PORTABLE
             , mHooks({})
+#endif
         {
         }
 
@@ -731,6 +738,7 @@ namespace Gui {
         inline void Toggle(bool status)
         {
             mStatus = status;
+#ifndef THPRAC_PORTABLE
             if (status) {
                 for (size_t i = 0; i < mHooks.len; i++) {
                     mHooks.ptr[i].Enable();
@@ -740,6 +748,7 @@ namespace Gui {
                     mHooks.ptr[i].Disable();
                 }
             }
+#endif
         }
         inline bool& operator*()
         {
@@ -747,7 +756,6 @@ namespace Gui {
         }
         bool operator()(bool use_widget = true);
     };
-
     
     class GuiHotKeyChord : GuiHotKey {
     public:
@@ -781,7 +789,6 @@ namespace Gui {
     //     bool mIsTiming = false;
     // };
 
-#endif
     class GuiNavFocus {
     public:
         GuiNavFocus(std::initializer_list<int> arr_id)

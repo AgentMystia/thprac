@@ -1,4 +1,11 @@
-﻿#include "thprac_launcher_main.h"
+﻿#ifdef THPRAC_PORTABLE
+#include <array>
+#include "thprac_launcher_cfg.h"
+#include "thprac_gui_locale.h"
+#include "thprac_gui_input.h"
+namespace THPrac {
+#else
+#include "thprac_launcher_main.h"
 #include "thprac_gui_locale.h"
 #include "thprac_launcher_cfg.h"
 #include "thprac_launcher_games.h"
@@ -44,6 +51,7 @@ void ErrorMsgBox(th_glossary_t textRef)
     MessageBoxW(nullptr, text.c_str(), title.c_str(), MB_OK | MB_ICONERROR | MB_SYSTEMMODAL);
 }
 
+#endif
 void GuiLauncherLocaleInit()
 {
     if (LauncherCfgInit(true)) {
@@ -53,6 +61,7 @@ void GuiLauncherLocaleInit()
         LauncherCfgClose();
     }
 }
+#ifndef THPRAC_PORTABLE
 void GuiLauncherMainTrigger(LauncherTrigger trigger)
 {
     gLauncherTrigger = trigger;
@@ -269,6 +278,7 @@ int GuiLauncherMain()
     return 0;
 }
 
+#endif
 void GuiLauncherHotkeyInit()
 {
     if (LauncherCfgInit(true)) {

@@ -1,4 +1,15 @@
 #include "thprac_utils.h"
+#ifdef THPRAC_PORTABLE
+#ifdef _WIN32
+#include <Windows.h>
+#include <dinput.h>
+#else
+#include "thprac_gui_input.h"
+#endif
+#include <cstdint>
+#include <vector>
+#include <SDL3/SDL_timer.h>
+#else
 #include "thprac_licence.h"
 #include "thprac_launcher_main.h"
 #include "thprac_launcher_cfg.h"
@@ -7,22 +18,36 @@
 #include <dinput.h>
 #include <set>
 #include <format>
+#endif
 
 namespace THPrac {
 
+#ifdef THPRAC_PORTABLE
+double g_performance_freq = static_cast<double>(SDL_GetPerformanceFrequency());
+#else
 double g_performance_freq = []() -> double {LARGE_INTEGER f; QueryPerformanceFrequency(&f); return static_cast<double>(f.QuadPart); }();
+#endif
 std::vector<int64_t> g_clocks_start;
 
 int SetUpClock()
 {
+#ifdef THPRAC_PORTABLE
+    const auto now = static_cast<int64_t>(SDL_GetPerformanceCounter());
+#else
     LARGE_INTEGER t;
     QueryPerformanceCounter(&t);
-    g_clocks_start.push_back(t.QuadPart);
+    const auto now = t.QuadPart;
+#endif
+    g_clocks_start.push_back(now);
     if (g_performance_freq == 0)
     {
+#ifdef THPRAC_PORTABLE
+        g_performance_freq = static_cast<double>(SDL_GetPerformanceFrequency());
+#else
         LARGE_INTEGER f;
         QueryPerformanceFrequency(&f);
         g_performance_freq = static_cast<double>(f.QuadPart);
+#endif
     }
     return g_clocks_start.size() - 1;
 }
@@ -31,14 +56,23 @@ double ResetClock(int id)
 {
     if (id < std::ssize(g_clocks_start) && id >= 0){
         if (g_performance_freq == 0) {
+#ifdef THPRAC_PORTABLE
+            g_performance_freq = static_cast<double>(SDL_GetPerformanceFrequency());
+#else
             LARGE_INTEGER f;
             QueryPerformanceFrequency(&f);
             g_performance_freq = static_cast<double>(f.QuadPart);
+#endif
         }
+#ifdef THPRAC_PORTABLE
+        const auto now = static_cast<int64_t>(SDL_GetPerformanceCounter());
+#else
         LARGE_INTEGER t;
         QueryPerformanceCounter(&t);
-        double time_passed = ((double)(t.QuadPart - g_clocks_start[id])) / g_performance_freq;
-        g_clocks_start[id] = t.QuadPart;
+        const auto now = t.QuadPart;
+#endif
+        double time_passed = ((double)(now - g_clocks_start[id])) / g_performance_freq;
+        g_clocks_start[id] = now;
         if (time_passed < 0)
             return 0;
         return time_passed;
@@ -49,9 +83,14 @@ double ResetClock(int id)
 double CheckTimePassed(int id)
 {
     if (id < std::ssize(g_clocks_start) && id >= 0) {
+#ifdef THPRAC_PORTABLE
+        const auto now = static_cast<int64_t>(SDL_GetPerformanceCounter());
+#else
         LARGE_INTEGER t;
         QueryPerformanceCounter(&t);
-        double time_passed = ((double)(t.QuadPart - g_clocks_start[id])) / g_performance_freq;
+        const auto now = t.QuadPart;
+#endif
+        double time_passed = ((double)(now - g_clocks_start[id])) / g_performance_freq;
         if (time_passed < 0)
             return 0;
         return time_passed;
@@ -174,6 +213,9 @@ const KeyDefine keyBindDefine[109] = {
 };
 
     #pragma endregion
+#ifdef THPRAC_PORTABLE
+}
+#else
 #pragma region TimeCvt
 std::string GetTime_HHMMSS(int64_t ns)
 {
@@ -675,3 +717,4 @@ char* FormatNumberWithCommas(int64_t val, char* buffer)
 
     return buffer;
 }
+#endif

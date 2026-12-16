@@ -6,9 +6,14 @@
 #include <rapidjson/document.h>
 #pragma warning(pop)
 #include <string>
+#include <array>
 namespace THPrac {
 
+#if defined(THPRAC_PORTABLE) && !defined(_WIN32)
+std::string LauncherGetDataDir();
+#else
 std::wstring LauncherGetDataDir();
+#endif
 
 bool LauncherCfgInit(bool noCreate = false);
 bool LauncherCfgWrite();
@@ -43,7 +48,11 @@ void LauncherPeekUpd();
 
 bool LauncherPreUpdate(wchar_t* pCmdLine);
 
+#if defined(THPRAC_PORTABLE) && !defined(_WIN32)
+bool SetTheme(int theme, const char* userThemeName = nullptr);
+#else
 bool SetTheme(int theme, const wchar_t* userThemeName = nullptr);
+#endif
 
 int64_t LauncherGetGameTime();
 void LauncherSetGameTime(int64_t timens);

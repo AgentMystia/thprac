@@ -1,5 +1,21 @@
 #pragma once
 
+#ifdef THPRAC_PORTABLE
+#ifdef _WIN32
+#include <Windows.h>
+#else
+#include "thprac_gui_input.h"
+#include <SDL3/SDL_timer.h>
+#include <SDL3/SDL_iostream.h>
+#include <SDL3/SDL_stdinc.h>
+#endif
+#include <ctime>
+#include <string>
+#include <cstdint>
+#include <functional>
+#include <random>
+#include <type_traits>
+#else
 #define NOMINMAX
 
 #include "thprac_version.h"
@@ -29,9 +45,12 @@
 #include <utility>
 #include <vector>
 
+#endif
 namespace THPrac {
+#ifndef THPRAC_PORTABLE
 void InitHook(int ver,void* refreshRateAddr1 = nullptr, void* refreshRateAddr2 = nullptr);
 
+#endif
 int SetUpClock();
 double ResetClock(int id);
 double CheckTimePassed(int id);
@@ -56,6 +75,16 @@ struct KeyDefineHashFunction {
 };
 extern const KeyDefine keyBindDefine[109];
 
+#if defined(THPRAC_PORTABLE) && !defined(_WIN32)
+struct MappedFile {
+    size_t fileSize = 0;
+    void* fileMapView;
+    explicit MappedFile(const char* name) : fileMapView(SDL_LoadFile(name, &fileSize)) {}
+    MappedFile(const MappedFile&) = delete;
+    MappedFile& operator=(const MappedFile&) = delete;
+    ~MappedFile() { SDL_free(fileMapView); }
+};
+#else
 struct MappedFile {
     HANDLE fileMap = nullptr;
     HANDLE hFile = INVALID_HANDLE_VALUE;
@@ -94,6 +123,9 @@ struct MappedFile {
     }
 };
 
+#endif
+
+#ifndef THPRAC_PORTABLE
 struct cs_lock {
     CRITICAL_SECTION* cs;
     cs_lock(CRITICAL_SECTION* cs)
@@ -160,6 +192,7 @@ std::wstring GetCleanedPath(const std::wstring& path);
 std::string GetUnifiedPath(const std::string& path);
 std::wstring GetUnifiedPath(const std::wstring& path);
 #pragma endregion
+#endif
 
 template <typename T>
 static std::function<T(void)> GetRndGenerator(T min, T max, std::mt19937::result_type seed = 0)
@@ -181,9 +214,12 @@ static std::function<T(void)> GetRndGeneratorNormal(T mean, T sigma, std::mt1993
     }
     return std::bind(std::normal_distribution<T>(mean, sigma), std::mt19937(seed));
 }
+#ifndef THPRAC_PORTABLE
 DWORD WINAPI CheckDLLFunction(const wchar_t* path, const char* funcName);
+#endif
 }
 
+#ifndef THPRAC_PORTABLE
 template <typename T>
 unsigned int binary_search(const T* arr, size_t len, T needle)
 {
@@ -240,3 +276,4 @@ unsigned int binary_search(const T* arr, size_t len, T needle)
 void memswap(void* buf1_, void* buf2_, unsigned int len);
 void debug_msg(const char* title, const char* format, ...);
 char* FormatNumberWithCommas(long long val, char* buffer);
+#endif

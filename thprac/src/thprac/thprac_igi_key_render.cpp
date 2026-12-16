@@ -3,8 +3,16 @@
 #include <deque>
 #include <format>
 #include <vector>
+#ifdef THPRAC_PORTABLE
+#include <rapidcsv.h>
+#include <SDL3/SDL.h>
+#include <filesystem>
+#include <fstream>
+#include "thprac_launcher_cfg.h"
+#else
 #include "..\3rdParties\rapidcsv\rapidcsv.h"
 #include "thprac_utils.h"
+#endif
 
 namespace THPrac {
 extern bool g_record_key_aps;
@@ -344,9 +352,25 @@ void SaveKeyRecorded()
         doc.SetRow(j, row);
     }
     try {
+#ifdef THPRAC_PORTABLE
+#if defined(THPRAC_PORTABLE) && !defined(_WIN32)
+        std::ofstream output(LauncherGetDataDir() + "APS.csv", std::ios::binary);
+#else
+        std::ofstream output(std::filesystem::path(LauncherGetDataDir() + L"APS.csv"), std::ios::binary);
+#endif
+        output.exceptions(std::ios::failbit | std::ios::badbit);
+        doc.Save(output);
+#else
         doc.Save(utf16_to_mb(L"APS.csv", CP_ACP));
+#endif
+
     }catch (std::exception& e){
+#ifdef THPRAC_PORTABLE
+        SDL_Log("%s",e.what());
+#else
         MessageBoxA(NULL, e.what(),"err", MB_OK);
+#endif
+
     }
 }
 

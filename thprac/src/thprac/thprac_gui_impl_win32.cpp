@@ -19,15 +19,30 @@
 #endif
 
 #include "thprac_gui_impl_win32.h"
+#ifndef THPRAC_PORTABLE
 #include "thprac_hook.h"
+#endif
 #include <imgui.h>
 #include <string>
+#ifdef THPRAC_PORTABLE
+#include <SDL3/SDL_timer.h>
+#include "thprac_gui_input.h"
+#ifdef _WIN32
+#include <Windows.h>
+#endif
+#else
 #include <tchar.h>
 #include <windows.h>
+#endif
 
 namespace THPrac {
+#ifndef THPRAC_PORTABLE
 LRESULT CALLBACK GameExternWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
+#endif
 namespace Gui {
+#ifdef THPRAC_PORTABLE
+    static Uint64 g_Time, g_TicksPerSecond;
+#else
     // Macros
     // Allow compilation with old Windows SDK. MinGW doesn't have default _WIN32_WINNT/WINVER versions.
 #ifndef WM_MOUSEHWHEEL
@@ -42,6 +57,10 @@ namespace Gui {
     static HWND g_hWnd = 0;
     static INT64 g_Time = 0;
     static INT64 g_TicksPerSecond = 0;
+#endif
+#ifdef THPRAC_PORTABLE
+    void ImplWin32UpdateMousePos(bool mouseMapping);
+#else
     static ImGuiMouseCursor g_LastMouseCursor = ImGuiMouseCursor_COUNT;
     static bool g_HasGamepad = false;
     static bool g_WantUpdateHasGamepad = true;
@@ -520,9 +539,15 @@ namespace Gui {
         return 0;
     }
 
+#endif
     // API Functions
     bool ImplWin32Init(void* hwnd)
     {
+#ifdef THPRAC_PORTABLE
+        g_TicksPerSecond = SDL_GetPerformanceFrequency();
+        g_Time = SDL_GetPerformanceCounter();
+        if (!g_TicksPerSecond) return false;
+#else
         if (!::QueryPerformanceFrequency((LARGE_INTEGER*)&g_TicksPerSecond))
             return false;
         if (!::QueryPerformanceCounter((LARGE_INTEGER*)&g_Time))
@@ -530,11 +555,16 @@ namespace Gui {
 
         // Setup back-end capabilities flags
         g_hWnd = (HWND)hwnd;
+#endif
         ImGuiIO& io = ImGui::GetIO();
+#ifndef THPRAC_PORTABLE
         io.BackendFlags |= ImGuiBackendFlags_HasMouseCursors; // We can honor GetMouseCursor() values (optional)
         io.BackendFlags |= ImGuiBackendFlags_HasSetMousePos; // We can honor io.WantSetMousePos requests (optional, rarely used)
         io.BackendPlatformName = "thprac_gui_impl_win32";
         //io.ImeWindowHandle = hwnd;
+#else
+        io.BackendPlatformName = "SDL3";
+#endif
 
         // Keyboard mapping. ImGui will use those indices to peek into the io.KeysDown[] array that we will update during the application lifetime.
         /*
@@ -562,6 +592,7 @@ namespace Gui {
         io.KeyMap[ImGuiKey_Enter] = VK_RETURN;
         return true;
     }
+#ifndef THPRAC_PORTABLE
     void ImplWin32Check(void* hwnd)
     {
         if (g_hWnd != (HWND)hwnd) {
@@ -569,9 +600,12 @@ namespace Gui {
             ImplWin32HookWndProc();
         }
     }
+#endif
     void ImplWin32Shutdown()
     {
+#ifndef THPRAC_PORTABLE
         g_hWnd = (HWND)0;
+#endif
     }
     void ImplWin32NewFrame(bool mouseMapping)
     {
@@ -579,14 +613,19 @@ namespace Gui {
         IM_ASSERT(io.Fonts->IsBuilt() && "Font atlas not built! It is generally built by the renderer back-end. Missing call to renderer _NewFrame() function? e.g. ImGui_ImplOpenGL3_NewFrame().");
 
         // Setup time step
+#ifdef THPRAC_PORTABLE
+        const auto current_time = SDL_GetPerformanceCounter();
+#else
         INT64 current_time = 0;
         ::QueryPerformanceCounter((LARGE_INTEGER*)&current_time);
+#endif
         io.DeltaTime = (float)(current_time - g_Time) / g_TicksPerSecond;
         g_Time = current_time;
 
         // Update OS mouse position
         ImplWin32UpdateMousePos(mouseMapping);
 
+#ifndef THPRAC_PORTABLE
         // Update OS mouse cursor with the cursor requested by imgui
         ImGuiMouseCursor mouse_cursor = io.MouseDrawCursor ? ImGuiMouseCursor_None : ImGui::GetMouseCursor();
         if (g_LastMouseCursor != mouse_cursor) {
@@ -596,8 +635,10 @@ namespace Gui {
 
         ImplWin32UpdKeyFrame();
         g_isFullscreenCache = ImplWin32CheckFullScreen();
+#endif
     }
 
+#ifndef THPRAC_PORTABLE
     // Added functions used by thprac
     static WNDPROC __thimgui_wp_original = nullptr;
     void ImplWin32SetNoClose(bool noClose)
@@ -645,5 +686,6 @@ namespace Gui {
                 return true;
         return false;
     }
+#endif
 }
 }
