@@ -152,6 +152,12 @@ namespace TH17 {
             GetJsonValue(value);
             GetJsonValue(graze);
 
+#ifdef THPRAC_PORTABLE
+            if ((mode == 2 && (phase < 0 || phase > 4)) ||
+                (section == TH17_ST6_BOSS11 && (phase < 0 || phase > 3))) return false;
+            for (const auto offset : keikiFinalPhaseOfs)
+                if (offset < 0 || offset > 7080) return false;
+#endif
             return true;
         }
         std::string GetJson()
@@ -653,7 +659,7 @@ namespace TH17 {
         void CheckReplay(std::span<const uint8_t> bytes)
         {
             mParamStatus = ReplayLoadParam(bytes, mRepParam, "t17r",
-                THGuiPrac::mChapterSetup, th_sections_cba, th_sections_cbt);
+                THGuiPrac::mChapterSetup, th_sections_cba, th_sections_cbt, -1, true);
             if (!mParamStatus) mRepParam.Reset();
         }
 #else
@@ -1461,7 +1467,7 @@ namespace TH17 {
             start = ecl.GetPos();
         ecl << ecl_time << 0x0018000C << 0x02ff0000 << 0x00000000 << dest - start << at_frame;
     }
-    __declspec(noinline) void THStageWarp(ECLHelper& ecl, int stage, int portion)
+    THPRAC_NOINLINE void THStageWarp(ECLHelper& ecl, int stage, int portion)
     {
         if (stage == 1) {
             switch (portion) {
@@ -1639,7 +1645,11 @@ namespace TH17 {
             }
         }
     }
-    __declspec(noinline) void THPatch(ECLHelper& ecl, th_sections_t section)
+#ifdef THPRAC_PORTABLE
+    THPRAC_NOINLINE void THPatch(ECLHelper& ecl, th_sections_t section, int difficulty)
+#else
+    THPRAC_NOINLINE void THPatch(ECLHelper& ecl, th_sections_t section)
+#endif
     {
         constexpr uint32_t st6BossCall = 0x7634;
         constexpr uint32_t st6bsSTDCallOp = 0x450 + 04;
@@ -2159,7 +2169,15 @@ namespace TH17 {
             constexpr uint32_t st6bsSp7PhaseLoop[4] = { 0xf0c0, 0xf2d0, 0xf508, 0xf718 };
             constexpr float st6bsSp7DiffAtkTickRate[4] = { 3.0f, 1.0f, 0.8f, 0.75f };
             const int32_t offsets[4] = { 0, thPracParam.keikiFinalPhaseOfs[0], thPracParam.keikiFinalPhaseOfs[1], thPracParam.keikiFinalPhaseOfs[2] };
+#ifdef THPRAC_PORTABLE
+            if (unsigned(difficulty) >= std::size(st6bsSp7DiffAtkTickRate)) {
+                ecl.valid = false;
+                return;
+            }
+            const float tickRate = st6bsSp7DiffAtkTickRate[difficulty];
+#else
             const float tickRate = st6bsSp7DiffAtkTickRate[GetMemContent(DIFFICULTY)];
+#endif
 
             // this is to reproduce the float imprecision that happens for spawners who've been looping for a while
             auto loopIncAngle = [](float dt, uint32_t loopCnt) -> float {
@@ -2448,9 +2466,14 @@ namespace TH17 {
             break;
         }
     }
-    __declspec(noinline) void THPatchSP(ECLHelper& ecl)
+#ifdef THPRAC_PORTABLE
+    THPRAC_NOINLINE void THPatchSP(ECLHelper& ecl, uint32_t spell_id)
+    {
+#else
+    THPRAC_NOINLINE void THPatchSP(ECLHelper& ecl)
     {
         uint32_t spell_id = *(int32_t*)(0x4b5a14);
+#endif
         switch (spell_id) {
         case 84:
         case 85:
@@ -2509,10 +2532,15 @@ namespace TH17 {
             break;
         }
     }
-    __declspec(noinline) void THSectionPatch()
+#ifdef THPRAC_PORTABLE
+    THPRAC_NOINLINE void THSectionPatch(ECLHelper& ecl, int difficulty)
+    {
+#else
+    THPRAC_NOINLINE void THSectionPatch()
     {
         ECLHelper ecl;
         ecl.SetBaseAddr((void*)GetMemAddr(0x4b76a0, 0x17c, 0xC));
+#endif
 
         auto section = thPracParam.section;
         if (section >= 10000 && section < 20000) {
@@ -2520,7 +2548,11 @@ namespace TH17 {
             int portionId = (section - 10000) % 100;
             THStageWarp(ecl, stage, portionId);
         } else {
+#ifdef THPRAC_PORTABLE
+            THPatch(ecl, (th_sections_t)section, difficulty);
+#else
             THPatch(ecl, (th_sections_t)section);
+#endif
         }
     }
     bool IsInKeikiFinal()
@@ -2536,7 +2568,7 @@ namespace TH17 {
     {
         if (!thPracParam.mode)
             return 0;
-        else if (thPracParam.section >= 10000)
+        else if (unsigned(thPracParam.section) >= std::size(th_sections_bgm))
             return 0;
         else if (thPracParam.dlg)
             return 0;

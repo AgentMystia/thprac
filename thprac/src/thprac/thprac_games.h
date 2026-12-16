@@ -8,6 +8,7 @@
 #include <unordered_map>
 #include <optional>
 #ifdef THPRAC_PORTABLE
+#include <cmath>
 #include <span>
 #include <cstring>
 #include <iterator>
@@ -367,7 +368,7 @@ bool ReplayLoadParam(std::span<const uint8_t> file, std::string& param);
 template<class Param, class Chapters, class Appearance, class Type>
 bool ReplayLoadParam(std::span<const uint8_t> file, Param& out, const char (&magic)[5],
                      const Chapters& chapters, const Appearance& appearance, const Type& type,
-                     int variantStage = -1)
+                     int variantStage = -1, bool spellPractice = false)
 {
     if (file.size() < 16 || std::memcmp(file.data(), magic, 4)) return false;
     if (std::memcmp(magic, "T6RP", 4) && std::memcmp(magic, "T7RP", 4)) {
@@ -378,6 +379,7 @@ bool ReplayLoadParam(std::span<const uint8_t> file, Param& out, const char (&mag
     std::string json;
     if (!ReplayLoadParam(file, json) || !out.ReadJson(json)) return false;
     if (!out.mode) return true;
+    if (out.mode == 2) return spellPractice && !out.section && !out.stage;
     const auto stage = static_cast<size_t>(out.stage);
     const auto id = out.section;
     if (out.mode != 1 || stage >= std::size(chapters) || id < 0) return false;
@@ -867,6 +869,8 @@ bool QuickCfgHintText(bool reset = false);
 
 #pragma endregion
 
+#endif
+
 #pragma region Rounding
 
 /** round n down to nearest multiple of m */
@@ -892,6 +896,7 @@ inline float NormRad(float a)
 
 #pragma endregion
 
+#ifndef THPRAC_PORTABLE
 #pragma region ECL Warp
 struct ecl_write_t {
     uint32_t off = 0;

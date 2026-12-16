@@ -52,6 +52,10 @@ namespace TH128 {
             GetJsonValue(ice_power);
             GetJsonValue(ice_area);
 
+#ifdef THPRAC_PORTABLE
+            if (motivation < 0 || motivation > 100000 || perfect_freeze < 0 || perfect_freeze > 30000 ||
+                ice_power < 0 || ice_power > 10000 || ice_area < 0 || ice_area > 3000) return false;
+#endif
             return true;
         }
         std::string GetJson()
@@ -312,7 +316,7 @@ namespace TH128 {
                         th_sections_cba[realStage][*mWarp - 2],
                         th_sections_str[::THPrac::Gui::LocaleGet()][mDiffculty]))
                     *mPhase = 0;
-                if (SectionHasDlg(th_sections_cba[*mStage][*mWarp - 2][*mSection]))
+                if (SectionHasDlg(th_sections_cba[realStage][*mWarp - 2][*mSection]))
                     mDlg();
                 break;
             case 4:
@@ -321,7 +325,7 @@ namespace TH128 {
                         th_sections_cbt[realStage][*mWarp - 4],
                         th_sections_str[::THPrac::Gui::LocaleGet()][mDiffculty]))
                     *mPhase = 0;
-                if (SectionHasDlg(th_sections_cbt[*mStage][*mWarp - 4][*mSection]))
+                if (SectionHasDlg(th_sections_cbt[realStage][*mWarp - 4][*mSection]))
                     mDlg();
                 break;
             default:
@@ -857,7 +861,7 @@ namespace TH128 {
         ecl << 0 << 0x001c000b << 0x01ff0000 << 0
             << 0xC << "MBossCard1" << (char)'\0';
     }
-    __declspec(noinline) void THStageWarp(ECLHelper& ecl, int stage, int portion)
+    THPRAC_NOINLINE void THStageWarp(ECLHelper& ecl, int stage, int portion)
     {
         if (stage == 1) {
             switch (portion) {
@@ -1336,7 +1340,7 @@ namespace TH128 {
             }
         }
     }
-    __declspec(noinline) void THPatch(ECLHelper& ecl, th_sections_t section)
+    THPRAC_NOINLINE void THPatch(ECLHelper& ecl, th_sections_t section)
     {
         switch (section) {
         case THPrac::TH128::TH128_A11_MID1:
@@ -2161,10 +2165,15 @@ namespace TH128 {
             break;
         }
     }
-    __declspec(noinline) void THSectionPatch()
+#ifdef THPRAC_PORTABLE
+    THPRAC_NOINLINE void THSectionPatch(ECLHelper& ecl)
+    {
+#else
+    THPRAC_NOINLINE void THSectionPatch()
     {
         ECLHelper ecl;
         ecl.SetBaseAddr((void*)GetMemAddr(0x4b8948, 0xb4, 0xC));
+#endif
 
         auto section = thPracParam.section;
         if (section >= 10000 && section < 20000) {
@@ -2182,7 +2191,7 @@ namespace TH128 {
             return 0;
         if (!thPracParam.mode)
             return 0;
-        else if (thPracParam.section >= 10000)
+        else if (unsigned(thPracParam.section) >= std::size(th_sections_bgm))
             return 0;
         else if (thPracParam.dlg)
             return 0;

@@ -134,6 +134,11 @@ namespace TH12 {
             });
 
 
+#ifdef THPRAC_PORTABLE
+            if (sp_phase < 0 || sp_phase > 3) return false;
+            for (const float angle : { phase1, phase2, phase3, phase4 })
+                if (!(angle >= -3.1415926f && angle <= 3.1415926f)) return false;
+#endif
             return true;
         }
         std::string GetJson()
@@ -1185,14 +1190,14 @@ namespace TH12 {
         ecl.SetPos(start);
         ecl << ecl_time << 0x0014019b << 0x01ff0000 << 0x00000000 << health;
     }
-    void ECLCallSub(ECLHelper& ecl, unsigned int start, unsigned int ecl_time, unsigned int sub_length, char* sub)
+    void ECLCallSub(ECLHelper& ecl, unsigned int start, unsigned int ecl_time, unsigned int sub_length, const char* sub)
     {
         ecl.SetPos(start);
         ecl << ecl_time << 0x000b << sub_length + 0x14 << 0x01ff0000 << 0x00000000 << sub_length;
         for (unsigned int i = 0; i < sub_length; i++)
             ecl << (int8_t)sub[i];
     }
-    __declspec(noinline) void THStageWarp(ECLHelper& ecl, int stage, int portion)
+    THPRAC_NOINLINE void THStageWarp(ECLHelper& ecl, int stage, int portion)
     {
         if (stage == 1) {
             switch (portion) {
@@ -1373,7 +1378,7 @@ namespace TH12 {
             }
         }
     }
-    __declspec(noinline) void THPatch(ECLHelper& ecl, th_sections_t section)
+    THPRAC_NOINLINE void THPatch(ECLHelper& ecl, th_sections_t section)
     {
         auto nue = [&]() {
             ECLJumpEx(ecl, 0xdb14, 0xdd80, 71);
@@ -2011,10 +2016,15 @@ namespace TH12 {
             break;
         }
     }
-    __declspec(noinline) void THSectionPatch()
+#ifdef THPRAC_PORTABLE
+    THPRAC_NOINLINE void THSectionPatch(ECLHelper& ecl)
+    {
+#else
+    THPRAC_NOINLINE void THSectionPatch()
     {
         ECLHelper ecl;
         ecl.SetBaseAddr((void*)GetMemAddr(0x4b43dc, 0x64, 0xC));
+#endif
 
         auto section = thPracParam.section;
         if (section >= 10000 && section < 20000) {
@@ -2030,7 +2040,7 @@ namespace TH12 {
     {
         if (!thPracParam.mode)
             return 0;
-        else if (thPracParam.section >= 10000)
+        else if (unsigned(thPracParam.section) >= std::size(th_sections_bgm))
             return 0;
         else if (thPracParam.dlg)
             return 0;

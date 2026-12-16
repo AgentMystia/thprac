@@ -70,6 +70,10 @@ namespace TH16 {
             GetJsonValue(season_gauge_percent);
             GetJsonValueEx(bug_fix, Bool);
 
+#ifdef THPRAC_PORTABLE
+            if (season_gauge < 0 || season_gauge > 6 || season_gauge_percent < 0 ||
+                season_gauge_percent > 1 || (mode == 2 && (phase < 0 || phase > 3))) return false;
+#endif
             return true;
         }
         std::string GetJson()
@@ -414,7 +418,7 @@ namespace TH16 {
         void CheckReplay(std::span<const uint8_t> bytes)
         {
             mParamStatus = ReplayLoadParam(bytes, mRepParam, "t16r",
-                THGuiPrac::mChapterSetup, th_sections_cba, th_sections_cbt);
+                THGuiPrac::mChapterSetup, th_sections_cba, th_sections_cbt, -1, true);
             if (!mParamStatus) mRepParam.Reset();
         }
 #else
@@ -1191,7 +1195,7 @@ namespace TH16 {
             << 0 << 0x0014012e << 0x01ff0000 << 0 << 3;
         ECLJump(ecl, ecl.GetPos(), 0x4dc, 0);
     }
-    __declspec(noinline) void THStageWarp(ECLHelper& ecl, int stage, int portion)
+    THPRAC_NOINLINE void THStageWarp(ECLHelper& ecl, int stage, int portion)
     {
         if (stage == 1) {
             switch (portion) {
@@ -1373,7 +1377,7 @@ namespace TH16 {
             }
         }
     }
-    __declspec(noinline) void THPatch(ECLHelper& ecl, th_sections_t section)
+    THPRAC_NOINLINE void THPatch(ECLHelper& ecl, th_sections_t section)
     {
         switch (section) {
         case THPrac::TH16::TH16_ST1_MID1:
@@ -2206,9 +2210,14 @@ namespace TH16 {
             break;
         }
     }
-    __declspec(noinline) void THPatchSP(ECLHelper& ecl)
+#ifdef THPRAC_PORTABLE
+    THPRAC_NOINLINE void THPatchSP(ECLHelper& ecl, uint32_t spell_id)
+    {
+#else
+    THPRAC_NOINLINE void THPatchSP(ECLHelper& ecl)
     {
         uint32_t spell_id = *(int32_t*)(0x4a57c8);
+#endif
         switch (spell_id) {
         case 90:
         case 91:
@@ -2372,10 +2381,15 @@ namespace TH16 {
             break;
         }
     }
-    __declspec(noinline) void THSectionPatch()
+#ifdef THPRAC_PORTABLE
+    THPRAC_NOINLINE void THSectionPatch(ECLHelper& ecl)
+    {
+#else
+    THPRAC_NOINLINE void THSectionPatch()
     {
         ECLHelper ecl;
         ecl.SetBaseAddr((void*)GetMemAddr(0x4a6dc0, 0x17c, 0xC));
+#endif
 
         auto section = thPracParam.section;
         if (section >= 10000 && section < 20000) {
@@ -2391,7 +2405,7 @@ namespace TH16 {
     {
         if (!thPracParam.mode)
             return 0;
-        else if (thPracParam.section >= 10000)
+        else if (unsigned(thPracParam.section) >= std::size(th_sections_bgm))
             return 0;
         else
             return th_sections_bgm[thPracParam.section];

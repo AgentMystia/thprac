@@ -9,7 +9,9 @@
 #include "thprac_utils.h"
 #include <list>
 #include <format>
+#ifndef THPRAC_PORTABLE
 #include <d3d9.h>
+#endif
 
 
 namespace THPrac {
@@ -79,6 +81,9 @@ namespace TH14 {
             GetJsonValue(faketype);
             GetJsonValue(st6bs8_phase);
 
+#ifdef THPRAC_PORTABLE
+            if (faketype < 0 || faketype > 2 || (mode == 2 && (phase < 0 || phase > 4))) return false;
+#endif
             return true;
         }
         std::string GetJson()
@@ -484,7 +489,7 @@ namespace TH14 {
         void CheckReplay(std::span<const uint8_t> bytes)
         {
             mParamStatus = ReplayLoadParam(bytes, mRepParam, "t13r",
-                THGuiPrac::mChapterSetup, th_sections_cba, th_sections_cbt);
+                THGuiPrac::mChapterSetup, th_sections_cba, th_sections_cbt, -1, true);
             if (!mParamStatus) mRepParam.Reset();
         }
 #else
@@ -1718,7 +1723,7 @@ namespace TH14 {
         ecl << ecl_time << 0x0018000C << 0x02ff0000 << 0x00000000 << dest - start << at_frame;
     }
     constexpr unsigned int st7PostMaple = 0x7778;
-    __declspec(noinline) void THStageWarp(ECLHelper& ecl, int stage, int portion)
+    THPRAC_NOINLINE void THStageWarp(ECLHelper& ecl, int stage, int portion)
     {
         if (stage == 1) {
             switch (portion) {
@@ -1909,7 +1914,7 @@ namespace TH14 {
             }
         }
     }
-    __declspec(noinline) void THPatch(ECLHelper& ecl, th_sections_t section)
+    THPRAC_NOINLINE void THPatch(ECLHelper& ecl, th_sections_t section)
     {
         auto st6_boss = [&](int std_id) {
             ECLJump(ecl, 0x79d0, 0x2aa0, 0); // Jump to 630
@@ -2672,9 +2677,14 @@ namespace TH14 {
             break;
         }
     }
-    __declspec(noinline) void THPatchSP(ECLHelper& ecl)
+#ifdef THPRAC_PORTABLE
+    THPRAC_NOINLINE void THPatchSP(ECLHelper& ecl, uint32_t spell_id)
+    {
+#else
+    THPRAC_NOINLINE void THPatchSP(ECLHelper& ecl)
     {
         uint32_t spell_id = *(int32_t*)(0x4f5844);
+#endif
         switch (spell_id) {
         case 100:
         case 101:
@@ -2742,10 +2752,15 @@ namespace TH14 {
             break;
         }
     }
-    __declspec(noinline) void THSectionPatch()
+#ifdef THPRAC_PORTABLE
+    THPRAC_NOINLINE void THSectionPatch(ECLHelper& ecl)
+    {
+#else
+    THPRAC_NOINLINE void THSectionPatch()
     {
         ECLHelper ecl;
         ecl.SetBaseAddr((void*)GetMemAddr(0x4db544, 0xcc, 0xC));
+#endif
 
         auto section = thPracParam.section;
         if (section >= 10000 && section < 20000) {
@@ -2761,7 +2776,7 @@ namespace TH14 {
     {
         if (!thPracParam.mode)
             return 0;
-        else if (thPracParam.section >= 10000)
+        else if (unsigned(thPracParam.section) >= std::size(th_sections_bgm))
             return 0;
         else if (thPracParam.dlg)
             return 0;
