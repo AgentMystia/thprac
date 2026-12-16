@@ -1285,7 +1285,7 @@ namespace TH06 {
     public:
 
 #ifdef THPRAC_PORTABLE
-        void CheckReplay(const std::vector<uint8_t>& bytes)
+        void CheckReplay(std::span<const uint8_t> bytes)
         {
             mParamStatus = ReplayLoadParam(bytes, mRepParam, "T6RP",
                 THGuiPrac::mChapterSetup, th_sections_cba, th_sections_cbt, 3);
@@ -1307,7 +1307,7 @@ namespace TH06 {
 
         bool mRepStatus = false;
 #ifdef THPRAC_PORTABLE
-        void State(int state, const std::vector<uint8_t>& bytes = {})
+        void State(int state, std::span<const uint8_t> bytes = {})
 #else
         void State(int state)
 #endif

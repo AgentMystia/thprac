@@ -60,6 +60,10 @@ namespace Gui {
 #endif
 #ifdef THPRAC_PORTABLE
     void ImplWin32UpdateMousePos(bool mouseMapping);
+    int ImplWin32GetKeyFrame(int vk)
+    {
+        return Gui::KeyboardInputGetRaw(vk);
+    }
 #else
     static ImGuiMouseCursor g_LastMouseCursor = ImGuiMouseCursor_COUNT;
     static bool g_HasGamepad = false;

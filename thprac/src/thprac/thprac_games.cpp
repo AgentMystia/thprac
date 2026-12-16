@@ -1047,6 +1047,7 @@ void CalcFileHash(const wchar_t* file_name, uint64_t hash[2])
 }
 
 
+#endif
 int FPSHelper(adv_opt_ctx& ctx, bool repStatus, bool vpFast, bool vpSlow, FPSHelperCallback* callback)
 {
     static bool isDebugAccActive = false;
@@ -1100,7 +1101,6 @@ int FPSHelper(adv_opt_ctx& ctx, bool repStatus, bool vpFast, bool vpSlow, FPSHel
     return res;
 }
 
-#endif
 bool GameFPSOpt(adv_opt_ctx& ctx, bool replay)
 {
     static char tmpStr[32] {};
@@ -1467,7 +1467,7 @@ struct LegacyReplay {
     size_t header, key, encrypted;
 };
 
-LegacyReplay LegacyFormat(const std::vector<uint8_t>& file)
+LegacyReplay LegacyFormat(std::span<const uint8_t> file)
 {
     if (file.size() >= 4) {
         if (!std::memcmp(file.data(), "T6RP", 4)) return {0x50, 14, 15};
@@ -1478,7 +1478,7 @@ LegacyReplay LegacyFormat(const std::vector<uint8_t>& file)
 
 // The trailer itself is unencrypted. The game's checksum still runs through
 // it with the same key progression as the rest of the encrypted payload.
-uint32_t LegacyChecksum(const std::vector<uint8_t>& file, LegacyReplay format)
+uint32_t LegacyChecksum(std::span<const uint8_t> file, LegacyReplay format)
 {
     uint32_t checksum = 0x3f000318;
     uint8_t key = file[format.key];
@@ -1594,7 +1594,7 @@ bool ReplaySaveParam(const wchar_t* rep_path, const std::string& param)
 }
 
 #ifdef THPRAC_PORTABLE
-bool ReplayLoadParam(const std::vector<uint8_t>& file, std::string& param)
+bool ReplayLoadParam(std::span<const uint8_t> file, std::string& param)
 {
     param.clear();
     if (file.size() < 16) return false;

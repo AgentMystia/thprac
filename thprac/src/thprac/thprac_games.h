@@ -206,10 +206,12 @@ inline void EndOptGroup()
 {
     ImGui::Unindent();
 }
-#ifndef THPRAC_PORTABLE
+#ifdef THPRAC_PORTABLE
+using FPSHelperCallback = void(int32_t);
+#else
 typedef void __stdcall FPSHelperCallback(int32_t);
-int FPSHelper(adv_opt_ctx& ctx, bool repStatus, bool vpFast, bool vpSlow, FPSHelperCallback* callback);
 #endif
+int FPSHelper(adv_opt_ctx& ctx, bool repStatus, bool vpFast, bool vpSlow, FPSHelperCallback* callback);
 bool GameFPSOpt(adv_opt_ctx& ctx, bool replay = true);
 bool GameplayOpt(adv_opt_ctx& ctx);
 void AboutOpt(const char* thanks_text = nullptr);
@@ -360,10 +362,10 @@ static bool ElBgmTestTemp(bool hotkey_status, bool practice_status,
 
 #ifdef THPRAC_PORTABLE
 bool ReplaySaveParam(std::vector<uint8_t>& file, const std::string& param, size_t fileLimit = UINT32_MAX);
-bool ReplayLoadParam(const std::vector<uint8_t>& file, std::string& param);
+bool ReplayLoadParam(std::span<const uint8_t> file, std::string& param);
 
 template<class Param, class Chapters, class Appearance, class Type>
-bool ReplayLoadParam(const std::vector<uint8_t>& file, Param& out, const char (&magic)[5],
+bool ReplayLoadParam(std::span<const uint8_t> file, Param& out, const char (&magic)[5],
                      const Chapters& chapters, const Appearance& appearance, const Type& type,
                      int variantStage = -1)
 {

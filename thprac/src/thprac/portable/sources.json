@@ -1,0 +1,49 @@
+{
+  "sources": [
+    "portable/sdl",
+    "thprac_games",
+    "thprac_games_hooks",
+    "thprac_games_SSS",
+    "thprac_gui_components",
+    "thprac_gui_input",
+    "thprac_gui_impl_win32",
+    "thprac_gui_locale",
+    "thprac_utils",
+    "thprac_igi_key_render",
+    "thprac_launcher_cfg",
+    "thprac_launcher_main",
+    "thprac_launcher_tools",
+    "thprac_licence",
+    "thprac_locale_def",
+    "thprac_version"
+  ],
+  "imgui": [
+    "imgui",
+    "imgui_draw",
+    "imgui_freetype",
+    "imgui_tables",
+    "imgui_widgets",
+    "backends/imgui_impl_opengl3"
+  ],
+  "games": {
+    "th13": {
+      "game": {
+        "web/cpp/game/TitleSelectionMenu": "web/cpp/game/TitleSelectionMenu",
+        "web/cpp/game/StageBattle": "web/cpp/game/StageBattle",
+        "web/cpp/game/StageSim": "web/cpp/game/StageSim",
+        "web/cpp/game/StageCommands": "web/cpp/game/StageSim",
+        "web/cpp/game/ItemManager": "web/cpp/game/ItemManager",
+        "web/cpp/game/SpellPresentation": "web/cpp/game/SpellPresentation",
+        "web/cpp/game/PostGameFlow": "web/cpp/game/PostGameFlow",
+        "web/cpp/game/TitleMusicRoomMenu": "web/cpp/game/TitleMusicRoomMenu"
+      },
+      "host": {
+        "web/cpp/sdl/Application": "web/cpp/sdl/ApplicationState",
+        "web/cpp/sdl/ApplicationGame": "web/cpp/sdl/ApplicationState",
+        "portable/sdl/Renderer": "portable/sdl/Renderer"
+      },
+      "web": {},
+      "native": {}
+    }
+  }
+}

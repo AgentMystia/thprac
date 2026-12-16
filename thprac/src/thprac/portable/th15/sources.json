@@ -5,6 +5,7 @@
     "thprac_games_dx9"
   ],
   "sources": [
+    "portable/sdl",
     "thprac_games",
     "thprac_games_hooks",
     "thprac_games_SSS",
