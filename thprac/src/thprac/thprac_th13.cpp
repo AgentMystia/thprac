@@ -67,7 +67,7 @@ namespace TH13 {
             GetJsonValue(graze);
             GetJsonValue(trance_meter);
             GetJsonValueEx(spirit_start_left, Bool);
-            GetJsonArray(lastSrcIdx, elementsof(lastSrcIdx));
+            GetJsonArray(lastSrcIdx, std::size(lastSrcIdx));
 
             return true;
         }
@@ -79,7 +79,7 @@ namespace TH13 {
                 AddJsonValueEx(version, GetVersionStr(), jalloc);
                 AddJsonValueEx(game, "th13", jalloc);
                 AddJsonValue(mode);
-                AddJsonArray(lastSrcIdx, elementsof(lastSrcIdx));
+                AddJsonArray(lastSrcIdx, std::size(lastSrcIdx));
 
                 ReturnJson();
 
@@ -402,7 +402,8 @@ namespace TH13 {
             TH_SCORE, TH_LIFE, TH13_EXTEND, TH_LIFE_FRAGMENT, TH_BOMB, TH_BOMB_FRAGMENT,
             TH_POWER, TH_VALUE, TH_GRAZE, TH13_TRANCE_METER, TH13_SPIRIT_SIDE };
 
-        int mChapterSetup[7][2] {
+        friend class THGuiRep;
+        static constexpr int mChapterSetup[7][2] {
             { 3, 2 },
             { 4, 2 },
             { 4, 4 },
@@ -415,15 +416,28 @@ namespace TH13 {
         int mDiffculty = 0;
     };
     class THGuiRep : public Gui::GameGuiWnd {
+#ifdef THPRAC_PORTABLE
+        THGuiRep() noexcept = default;
+#else
         THGuiRep() noexcept
         {
             wchar_t appdata[MAX_PATH];
             GetEnvironmentVariableW(L"APPDATA", appdata, MAX_PATH);
             mAppdataPath = appdata;
         }
+        std::wstring mAppdataPath;
+#endif
         SINGLETON(THGuiRep)
     public:
 
+#ifdef THPRAC_PORTABLE
+        void CheckReplay(const std::vector<uint8_t>& bytes)
+        {
+            mParamStatus = ReplayLoadParam(bytes, mRepParam, "t13r",
+                THGuiPrac::mChapterSetup, th_sections_cba, th_sections_cbt);
+            if (!mParamStatus) mRepParam.Reset();
+        }
+#else
         void CheckReplay()
         {
             uint32_t index = GetMemContent(0x4c22e0, 0x5aa0);
@@ -438,9 +452,14 @@ namespace TH13 {
             else
                 mRepParam.Reset();
         }
+#endif
 
         bool mRepStatus = false;
+#ifdef THPRAC_PORTABLE
+        void State(int state, const std::vector<uint8_t>& bytes = {})
+#else
         void State(int state)
+#endif
         {
             switch (state) {
             case 1:
@@ -449,12 +468,16 @@ namespace TH13 {
                 thPracParam.Reset();
                 break;
             case 2:
+#ifdef THPRAC_PORTABLE
+                CheckReplay(bytes);
+#else
                 CheckReplay();
+#endif
                 break;
             case 3:
                 mRepStatus = true;
                 if (mParamStatus)
-                    memcpy(&thPracParam, &mRepParam, sizeof(THPracParam));
+                    thPracParam = mRepParam;
                 break;
             default:
                 break;
@@ -462,7 +485,6 @@ namespace TH13 {
         }
 
     protected:
-        std::wstring mAppdataPath;
         bool mParamStatus = false;
         THPracParam mRepParam;
     };
@@ -1891,10 +1913,17 @@ namespace TH13 {
         else
             return th_sections_bgm[thPracParam.section];
     }
+#ifdef THPRAC_PORTABLE
+    bool THSaveReplay(std::vector<uint8_t>& bytes, size_t limit)
+    {
+        return ReplaySaveParam(bytes, thPracParam.GetJson(), limit);
+    }
+#else
     void THSaveReplay(char* repName)
     {
         ReplaySaveParam(mb_to_utf16(repName, 932).c_str(), thPracParam.GetJson());
     }
+#endif
 
     bool th13ElBgmTranceFlag = false;
     bool th13ElBgmFlag = false;

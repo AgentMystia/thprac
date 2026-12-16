@@ -408,7 +408,8 @@ namespace TH07 {
             TH_LIFE, TH_BOMB, TH_SCORE, TH_POWER, TH_GRAZE, TH_POINT, TH_POINT_TOTAL, TH_POINT_STAGE,
             TH07_CHERRY, TH07_CHERRYMAX, TH07_CHERRYPLUS, TH07_SPELLBONUS, TH_BULLET_RANK, TH_BULLET_RANKLOCK };
 
-        int mChapterSetup[8][2] {
+        friend class THGuiRep;
+        static constexpr int mChapterSetup[8][2] {
             { 2, 1 },
             { 1, 1 },
             { 2, 1 },
@@ -424,12 +425,18 @@ namespace TH07 {
         bool isMarisaA = false;
     };
     class THGuiRep : public Gui::GameGuiWnd {
-        THGuiRep() noexcept
-        {
-        }
+        THGuiRep() noexcept = default;
         SINGLETON(THGuiRep)
     public:
 
+#ifdef THPRAC_PORTABLE
+        void CheckReplay(const std::vector<uint8_t>& bytes)
+        {
+            mParamStatus = ReplayLoadParam(bytes, mRepParam, "T7RP",
+                THGuiPrac::mChapterSetup, th_sections_cba, th_sections_cbt);
+            if (!mParamStatus) mRepParam.Reset();
+        }
+#else
         void CheckReplay()
         {
             uint32_t* moduleList = (uint32_t*)0x626218;
@@ -451,9 +458,14 @@ namespace TH07 {
             else
                 mRepParam.Reset();
         }
+#endif
 
         bool mRepStatus = false;
+#ifdef THPRAC_PORTABLE
+        void State(int state, const std::vector<uint8_t>& bytes = {})
+#else
         void State(int state)
+#endif
         {
             switch (state) {
             case 1:
@@ -463,12 +475,16 @@ namespace TH07 {
                 thPracParam.Reset();
                 break;
             case 2:
+#ifdef THPRAC_PORTABLE
+                CheckReplay(bytes);
+#else
                 CheckReplay();
+#endif
                 break;
             case 3:
                 mRepStatus = true;
                 if (mParamStatus)
-                    memcpy(&thPracParam, &mRepParam, sizeof(THPracParam));
+                    thPracParam = mRepParam;
                 break;
             default:
                 break;
@@ -1894,10 +1910,17 @@ namespace TH07 {
         else
             return th_sections_bgm[thPracParam.section];
     }
+#ifdef THPRAC_PORTABLE
+    bool THSaveReplay(std::vector<uint8_t>& bytes, size_t limit)
+    {
+        return ReplaySaveParam(bytes, thPracParam.GetJson(), limit);
+    }
+#else
     void THSaveReplay(char* rep_name)
     {
         ReplaySaveParam(mb_to_utf16(rep_name, 932).c_str(), thPracParam.GetJson());
     }
+#endif
 
     void RenderBtHitbox(ImDrawList* p)
     {

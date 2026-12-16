@@ -128,7 +128,7 @@ namespace TH17 {
             GetJsonValue(phase);
             GetJsonValueEx(dlg, Bool);
             GetJsonValueEx(keepSpellDrops, Bool);
-            GetJsonArray(keikiFinalPhaseOfs, elementsof(keikiFinalPhaseOfs));
+            GetJsonArray(keikiFinalPhaseOfs, std::size(keikiFinalPhaseOfs));
 
             GetJsonValue(score);
             GetJsonValue(life);
@@ -164,7 +164,7 @@ namespace TH17 {
                 if (keepSpellDrops)
                     AddJsonValue(keepSpellDrops);
                 if (section == TH17_ST6_BOSS11 && phase)
-                    AddJsonArray(keikiFinalPhaseOfs, elementsof(keikiFinalPhaseOfs));
+                    AddJsonArray(keikiFinalPhaseOfs, std::size(keikiFinalPhaseOfs));
 
                 AddJsonValue(score);
                 AddJsonValue(life);
@@ -601,7 +601,8 @@ namespace TH17 {
             TH17_GOAST_1, TH17_GOAST_2, TH17_GOAST_3, TH17_GOAST_4, TH17_GOAST_5,
             TH_POWER, TH_VALUE, TH_GRAZE };
 
-        int mChapterSetup[7][2] {
+        friend class THGuiRep;
+        static constexpr int mChapterSetup[7][2] {
             { 2, 2 },
             { 2, 3 },
             { 3, 3 },
@@ -614,14 +615,27 @@ namespace TH17 {
         int mDifficulty = 0;
     };
     class THGuiRep {
+#ifdef THPRAC_PORTABLE
+        THGuiRep() noexcept = default;
+#else
         THGuiRep() noexcept
         {
             wchar_t appdata[MAX_PATH];
             GetEnvironmentVariableW(L"APPDATA", appdata, MAX_PATH);
             mAppdataPath = appdata;
         }
+        std::wstring mAppdataPath;
+#endif
         SINGLETON(THGuiRep)
     public:
+#ifdef THPRAC_PORTABLE
+        void CheckReplay(const std::vector<uint8_t>& bytes)
+        {
+            mParamStatus = ReplayLoadParam(bytes, mRepParam, "t17r",
+                THGuiPrac::mChapterSetup, th_sections_cba, th_sections_cbt);
+            if (!mParamStatus) mRepParam.Reset();
+        }
+#else
         void CheckReplay()
         {
             uint32_t index = GetMemContent(0x4b77f0, 0x5b54);
@@ -636,9 +650,14 @@ namespace TH17 {
             else
                 mRepParam.Reset();
         }
+#endif
 
         bool mRepStatus = false;
+#ifdef THPRAC_PORTABLE
+        void State(int state, const std::vector<uint8_t>& bytes = {})
+#else
         void State(int state)
+#endif
         {
             switch (state) {
             case 1:
@@ -647,12 +666,16 @@ namespace TH17 {
                 thPracParam.Reset();
                 break;
             case 2:
+#ifdef THPRAC_PORTABLE
+                CheckReplay(bytes);
+#else
                 CheckReplay();
+#endif
                 break;
             case 3:
                 mRepStatus = true;
                 if (mParamStatus)
-                    memcpy(&thPracParam, &mRepParam, sizeof(THPracParam));
+                    thPracParam = mRepParam;
                 break;
             default:
                 break;
@@ -660,7 +683,6 @@ namespace TH17 {
         }
 
     protected:
-        std::wstring mAppdataPath;
         bool mParamStatus = false;
         THPracParam mRepParam;
     };
@@ -2500,10 +2522,17 @@ namespace TH17 {
         else
             return th_sections_bgm[thPracParam.section];
     }
+#ifdef THPRAC_PORTABLE
+    bool THSaveReplay(std::vector<uint8_t>& bytes, size_t limit)
+    {
+        return ReplaySaveParam(bytes, thPracParam.GetJson(), limit);
+    }
+#else
     void THSaveReplay(char* repName)
     {
         ReplaySaveParam(mb_to_utf16(repName, 932).c_str(), thPracParam.GetJson());
     }
+#endif
 
     static void RenderLockTimer(ImDrawList* p)
     {

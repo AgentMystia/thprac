@@ -435,7 +435,8 @@ namespace TH14 {
             TH_SCORE, TH_LIFE, TH_LIFE_FRAGMENT, TH_BOMB, TH_BOMB_FRAGMENT, TH_CYCLE,
             TH_POWER, TH_VALUE, TH_GRAZE, TH14_FAKE_TYPE };
 
-        int mChapterSetup[7][2] {
+        friend class THGuiRep;
+        static constexpr int mChapterSetup[7][2] {
             { 3, 2 },
             { 3, 3 },
             { 3, 3 },
@@ -449,15 +450,28 @@ namespace TH14 {
         int mShotType = 0;
     };
     class THGuiRep : public Gui::GameGuiWnd {
+#ifdef THPRAC_PORTABLE
+        THGuiRep() noexcept = default;
+#else
         THGuiRep() noexcept
         {
             wchar_t appdata[MAX_PATH];
             GetEnvironmentVariableW(L"APPDATA", appdata, MAX_PATH);
             mAppdataPath = appdata;
         }
+        std::wstring mAppdataPath;
+#endif
         SINGLETON(THGuiRep)
     public:
 
+#ifdef THPRAC_PORTABLE
+        void CheckReplay(const std::vector<uint8_t>& bytes)
+        {
+            mParamStatus = ReplayLoadParam(bytes, mRepParam, "t13r",
+                THGuiPrac::mChapterSetup, th_sections_cba, th_sections_cbt);
+            if (!mParamStatus) mRepParam.Reset();
+        }
+#else
         void CheckReplay()
         {
             uint32_t index = GetMemContent(0x4db6a4, 0x5aec);
@@ -472,9 +486,14 @@ namespace TH14 {
             else
                 mRepParam.Reset();
         }
+#endif
 
         bool mRepStatus = false;
+#ifdef THPRAC_PORTABLE
+        void State(int state, const std::vector<uint8_t>& bytes = {})
+#else
         void State(int state)
+#endif
         {
             switch (state) {
             case 1:
@@ -483,12 +502,16 @@ namespace TH14 {
                 thPracParam.Reset();
                 break;
             case 2:
+#ifdef THPRAC_PORTABLE
+                CheckReplay(bytes);
+#else
                 CheckReplay();
+#endif
                 break;
             case 3:
                 mRepStatus = true;
                 if (mParamStatus)
-                    memcpy(&thPracParam, &mRepParam, sizeof(THPracParam));
+                    thPracParam = mRepParam;
                 break;
             default:
                 break;
@@ -496,7 +519,6 @@ namespace TH14 {
         }
 
     protected:
-        std::wstring mAppdataPath;
         bool mParamStatus = false;
         THPracParam mRepParam;
     };
@@ -2730,10 +2752,17 @@ namespace TH14 {
         else
             return th_sections_bgm[thPracParam.section];
     }
+#ifdef THPRAC_PORTABLE
+    bool THSaveReplay(std::vector<uint8_t>& bytes, size_t limit)
+    {
+        return ReplaySaveParam(bytes, thPracParam.GetJson(), limit);
+    }
+#else
     void THSaveReplay(char* repName)
     {
         ReplaySaveParam(mb_to_utf16(repName, 932).c_str(), thPracParam.GetJson());
     }
+#endif
 
     static void RenderLockTimer(ImDrawList* p)
     {

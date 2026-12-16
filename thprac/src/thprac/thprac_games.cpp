@@ -1462,9 +1462,54 @@ void InGameReactionTestOpt()
 #pragma region Replay System
 
 #ifdef THPRAC_PORTABLE
+namespace {
+struct LegacyReplay {
+    size_t header, key, encrypted;
+};
+
+LegacyReplay LegacyFormat(const std::vector<uint8_t>& file)
+{
+    if (file.size() >= 4) {
+        if (!std::memcmp(file.data(), "T6RP", 4)) return {0x50, 14, 15};
+        if (!std::memcmp(file.data(), "T7RP", 4)) return {0x54, 13, 16};
+    }
+    return {};
+}
+
+// The trailer itself is unencrypted. The game's checksum still runs through
+// it with the same key progression as the rest of the encrypted payload.
+uint32_t LegacyChecksum(const std::vector<uint8_t>& file, LegacyReplay format)
+{
+    uint32_t checksum = 0x3f000318;
+    uint8_t key = file[format.key];
+    for (size_t i = format.key; i < format.encrypted; ++i) checksum += file[i];
+    for (size_t i = format.encrypted; i < file.size(); ++i) {
+        checksum += uint8_t(file[i] - key);
+        key += 7;
+    }
+    return checksum;
+}
+}
+
 bool ReplaySaveParam(std::vector<uint8_t>& file, const std::string& param, size_t fileLimit)
 {
-    if (param.empty() || param.size() > UINT32_MAX - 16) return false;
+    if (param.empty() || param.size() > UINT32_MAX - 16 || param.find('\0') != std::string::npos)
+        return false;
+    if (auto format = LegacyFormat(file); format.header) {
+        const auto start = file.size();
+        const auto length = uint32_t((param.size() + 4) & ~size_t(3));
+        const auto extra = length + 8;
+        if (start < format.header || start > fileLimit || extra > fileLimit - start ||
+            extra > file.max_size() - start) return false;
+        file.resize(start + extra, 0);
+        auto* trailer = file.data() + start;
+        std::memcpy(trailer, param.data(), param.size());
+        std::memcpy(trailer + length, &length, 4);
+        std::memcpy(trailer + length + 4, "PRAC", 4);
+        const auto checksum = LegacyChecksum(file, format);
+        std::memcpy(file.data() + 8, &checksum, 4);
+        return true;
+    }
 #else
 bool ReplaySaveParam(const wchar_t* rep_path, const std::string& param)
 {
@@ -1551,7 +1596,22 @@ bool ReplaySaveParam(const wchar_t* rep_path, const std::string& param)
 #ifdef THPRAC_PORTABLE
 bool ReplayLoadParam(const std::vector<uint8_t>& file, std::string& param)
 {
+    param.clear();
     if (file.size() < 16) return false;
+    if (auto format = LegacyFormat(file); format.header) {
+        const auto end = file.size();
+        if (end < format.header + 8 || std::memcmp(file.data() + end - 4, "PRAC", 4)) return false;
+        uint32_t length, checksum;
+        std::memcpy(&length, file.data() + end - 8, 4);
+        std::memcpy(&checksum, file.data() + 8, 4);
+        if (!length || length % 4 || length > end - 8 - format.header ||
+            checksum != LegacyChecksum(file, format)) return false;
+        const auto* data = reinterpret_cast<const char*>(file.data() + end - 8 - length);
+        const auto size = strnlen(data, length);
+        if (!size || size == length) return false;
+        param.assign(data, size);
+        return true;
+    }
 #else
 bool ReplayLoadParam(const wchar_t* rep_path, std::string& param)
 {

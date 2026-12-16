@@ -354,7 +354,8 @@ namespace TH128 {
             TH_MID_STAGE, TH_END_STAGE, TH_NONSPELL, TH_SPELL, TH_PHASE, TH_CHAPTER,
             TH_SCORE, TH128_MOTIVATION, TH128_PERFECT_FREEZE, TH128_ICE_POWER, TH128_ICE_AREA };
 
-        int mChapterSetup[16][2] {
+        friend class THGuiRep;
+        static constexpr int mChapterSetup[16][2] {
             { 5, 2 }, { 5, 4 }, { 4, 3 }, { 4, 3 }, { 5, 4 },
             { 5, 2 }, { 5, 3 }, { 4, 3 }, { 4, 3 }, { 5, 3 },
             { 4, 2 }, { 5, 3 }, { 5, 4 }, { 5, 4 }, { 5, 3 },
@@ -364,15 +365,28 @@ namespace TH128 {
         int mDiffculty = 0;
     };
     class THGuiRep : public Gui::GameGuiWnd {
+#ifdef THPRAC_PORTABLE
+        THGuiRep() noexcept = default;
+#else
         THGuiRep() noexcept
         {
             wchar_t appdata[MAX_PATH];
             GetEnvironmentVariableW(L"APPDATA", appdata, MAX_PATH);
             mAppdataPath = appdata;
         }
+        std::wstring mAppdataPath;
+#endif
         SINGLETON(THGuiRep)
     public:
 
+#ifdef THPRAC_PORTABLE
+        void CheckReplay(const std::vector<uint8_t>& bytes)
+        {
+            mParamStatus = ReplayLoadParam(bytes, mRepParam, "128r",
+                THGuiPrac::mChapterSetup, th_sections_cba, th_sections_cbt);
+            if (!mParamStatus) mRepParam.Reset();
+        }
+#else
         void CheckReplay()
         {
             uint32_t index = GetMemContent(0x4b8a9c, 0x5a2c);
@@ -387,9 +401,14 @@ namespace TH128 {
             else
                 mRepParam.Reset();
         }
+#endif
 
         bool mRepStatus = false;
+#ifdef THPRAC_PORTABLE
+        void State(int state, const std::vector<uint8_t>& bytes = {})
+#else
         void State(int state)
+#endif
         {
             switch (state) {
             case 1:
@@ -400,12 +419,16 @@ namespace TH128 {
                 thHardLock = false;
                 break;
             case 2:
+#ifdef THPRAC_PORTABLE
+                CheckReplay(bytes);
+#else
                 CheckReplay();
+#endif
                 break;
             case 3:
                 mRepStatus = true;
                 if (mParamStatus)
-                    memcpy(&thPracParam, &mRepParam, sizeof(THPracParam));
+                    thPracParam = mRepParam;
                 break;
             default:
                 break;
@@ -413,7 +436,6 @@ namespace TH128 {
         }
 
     protected:
-        std::wstring mAppdataPath;
         bool mParamStatus = false;
         THPracParam mRepParam;
     };
@@ -2160,10 +2182,17 @@ namespace TH128 {
         else
             return th_sections_bgm[thPracParam.section];
     }
+#ifdef THPRAC_PORTABLE
+    bool THSaveReplay(std::vector<uint8_t>& bytes, size_t limit)
+    {
+        return ReplaySaveParam(bytes, thPracParam.GetJson(), limit);
+    }
+#else
     void THSaveReplay(char* repName)
     {
         ReplaySaveParam(mb_to_utf16(repName, 932).c_str(), thPracParam.GetJson());
     }
+#endif
 
     HOOKSET_DEFINE(THMainHook)
     EHOOK_DY(th128_on_restart, 0x42657f, 6, {

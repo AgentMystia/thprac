@@ -9,6 +9,10 @@
 #include <optional>
 #ifdef THPRAC_PORTABLE
 #include <span>
+#include <cstring>
+#include <iterator>
+#include <limits>
+#include <type_traits>
 #endif
 #define BOSS_MOVE_DOWN_RANGE_INIT 0.5
 
@@ -357,6 +361,42 @@ static bool ElBgmTestTemp(bool hotkey_status, bool practice_status,
 #ifdef THPRAC_PORTABLE
 bool ReplaySaveParam(std::vector<uint8_t>& file, const std::string& param, size_t fileLimit = UINT32_MAX);
 bool ReplayLoadParam(const std::vector<uint8_t>& file, std::string& param);
+
+template<class Param, class Chapters, class Appearance, class Type>
+bool ReplayLoadParam(const std::vector<uint8_t>& file, Param& out, const char (&magic)[5],
+                     const Chapters& chapters, const Appearance& appearance, const Type& type,
+                     int variantStage = -1)
+{
+    if (file.size() < 16 || std::memcmp(file.data(), magic, 4)) return false;
+    if (std::memcmp(magic, "T6RP", 4) && std::memcmp(magic, "T7RP", 4)) {
+        uint32_t offset;
+        std::memcpy(&offset, file.data() + 12, 4);
+        if (offset < 0x24) return false;
+    }
+    std::string json;
+    if (!ReplayLoadParam(file, json) || !out.ReadJson(json)) return false;
+    if (!out.mode) return true;
+    const auto stage = static_cast<size_t>(out.stage);
+    const auto id = out.section;
+    if (out.mode != 1 || stage >= std::size(chapters) || id < 0) return false;
+    if (!id) return true;
+    if (id >= 10000) {
+        const auto& count = chapters[stage];
+        return size_t(id - 10000) / 100 == stage + 1 &&
+               id % 100 > 0 && id % 100 <= count[0] + count[1];
+    }
+    const auto contains = [&](const auto& table) {
+        for (size_t i = 0; i < std::size(table); ++i) {
+            if (i != stage && (out.stage != variantStage || i < std::size(chapters))) continue;
+            for (const auto& group : table[i])
+                for (const auto entry : group)
+                    if (entry == id) return true;
+        }
+        return false;
+    };
+    return contains(appearance) || contains(type);
+}
+
 #else
 typedef void*(__cdecl* p_malloc)(size_t size);
 
@@ -374,7 +414,7 @@ bool CloneReplayWithParams(const std::wstring& rep_path, const std::string& para
 #define ParseJson()                                \
     Reset();                                       \
     rapidjson::Document param;                     \
-    if (param.Parse(json.c_str()).HasParseError()) \
+    if (param.Parse(json.c_str()).HasParseError() || !param.IsObject()) \
         return false;
 #define CreateJson()           \
     rapidjson::Document param; \
@@ -388,9 +428,39 @@ bool CloneReplayWithParams(const std::wstring& rep_path, const std::string& para
 #define ForceJsonValue(value_name, comparator)                             \
     if (!param.HasMember(#value_name) || param[#value_name] != comparator) \
         return false;
+#ifdef THPRAC_PORTABLE
+template<class T, class Value>
+bool ReadReplayNumber(T& target, const Value& value)
+{
+    if constexpr (std::is_same_v<T, bool>) {
+        if (value.IsBool()) {
+            target = value.GetBool();
+            return true;
+        }
+    }
+    if (!value.IsNumber()) return false;
+    if constexpr (std::is_floating_point_v<T>) {
+        const auto n = value.GetDouble();
+        if (!(n >= std::numeric_limits<T>::lowest() && n <= (std::numeric_limits<T>::max)()))
+            return false;
+        target = static_cast<T>(n);
+    } else if constexpr (std::is_signed_v<T>) {
+        if (!value.IsInt64() || value.GetInt64() < std::numeric_limits<T>::lowest() ||
+            value.GetInt64() > (std::numeric_limits<T>::max)()) return false;
+        target = static_cast<T>(value.GetInt64());
+    } else {
+        if (!value.IsUint64() || value.GetUint64() > (std::numeric_limits<T>::max)()) return false;
+        target = static_cast<T>(value.GetUint64());
+    }
+    return true;
+}
+#define GetJsonValue(value_name) \
+    if (param.HasMember(#value_name) && !ReadReplayNumber(value_name, param[#value_name])) return false;
+#else
 #define GetJsonValue(value_name)                                       \
     if (param.HasMember(#value_name) && param[#value_name].IsNumber()) \
         value_name = (decltype(value_name))param[#value_name].GetDouble();
+#endif
 #define GetJsonValueEx(value_name, type)                               \
     if (param.HasMember(#value_name) && param[#value_name].Is##type()) \
         value_name = (decltype(value_name))param[#value_name].Get##type();
@@ -407,6 +477,15 @@ bool CloneReplayWithParams(const std::wstring& rep_path, const std::string& para
         param.AddMember(__key_##value_name, __value_##value_name, jalloc); \
     }
 
+#ifdef THPRAC_PORTABLE
+#define GetJsonArray(value_name, value_len)                                                      \
+    if (param.HasMember(#value_name)) {                                                          \
+        const auto& values = param[#value_name];                                                 \
+        if (!values.IsArray() || values.Size() > (value_len)) return false;                      \
+        for (rapidjson::SizeType i = 0; i < values.Size(); ++i)                                 \
+            if (!ReadReplayNumber(value_name[i], values[i])) return false;                       \
+    }
+#else
 #define GetJsonArray(value_name, value_len)                                                        \
     {                                                                                              \
         if (param.HasMember(#value_name) && param[#value_name].IsArray())                          \
@@ -415,6 +494,7 @@ bool CloneReplayWithParams(const std::wstring& rep_path, const std::string& para
                     value_name[i] = (decltype(+value_name[i]))(param[#value_name][i].GetDouble()); \
     }
 
+#endif
 #define GetJsonArray2D(value_name, outer_len, inner_len)                                               \
     {                                                                                                  \
         if (param.HasMember(#value_name) && param[#value_name].IsArray())                              \
@@ -429,6 +509,7 @@ bool CloneReplayWithParams(const std::wstring& rep_path, const std::string& para
 #define GetJsonVectorArray(value_name, processor)                                                                       \
     {                                                                                                                   \
         if (param.HasMember(#value_name) && param[#value_name].IsArray()) {                                             \
+            if (param[#value_name].Size() > std::size(value_name)) return false;                                        \
             for (rapidjson::SizeType arr_i = 0; arr_i < param[#value_name].Size(); arr_i++) {                           \
                 const rapidjson::Value& vector = param[#value_name][arr_i];                                             \
                 if (vector.IsArray()) {                                                                                 \
@@ -471,7 +552,7 @@ bool CloneReplayWithParams(const std::wstring& rep_path, const std::string& para
 #define AddJsonVectorArray(value_name, processor)                                          \
     {                                                                                      \
         rapidjson::Value json_##value_name(rapidjson::kArrayType);                         \
-        for (size_t arr_i = 0; arr_i < elementsof(value_name); ++arr_i) {                  \
+        for (size_t arr_i = 0; arr_i < std::size(value_name); ++arr_i) {                  \
             rapidjson::Value vectorArray(rapidjson::kArrayType);                           \
             for (auto& e : value_name[arr_i]) {                                            \
                 rapidjson::Value elArray(rapidjson::kArrayType);                           \

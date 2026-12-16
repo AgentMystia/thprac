@@ -75,9 +75,7 @@ namespace TH12 {
         bool _playLock = false;
         void Reset()
         {
-            for (size_t st = 0; st < elementsof(reimuADmgSrcs); ++st)
-                reimuADmgSrcs[st].clear();
-            memset(this, 0, sizeof(THPracParam));
+            *this = THPracParam{};
         }
         bool ReadJson(std::string& json)
         {
@@ -114,13 +112,16 @@ namespace TH12 {
 
            // deserializing damage source data (for ReimuA bomb desync fix)
             GetJsonVectorArray(reimuADmgSrcs, {
-                if (!el.IsArray() || el.Size() * sizeof(int32_t) != sizeof(PlayerDamageSource))
+                if (!el.IsArray() || el.Size() != sizeof(PlayerDamageSource) / sizeof(int32_t))
                     return std::nullopt;
 
                 PlayerDamageSource dmgSrc {};
-                int32_t* p = (int32_t*)(&dmgSrc);
-                for (rapidjson::SizeType i = 0; i < el.Size(); i++)
-                    p[i] = el[i].GetInt();
+                for (rapidjson::SizeType i = 0; i < el.Size(); i++) {
+                    if (!el[i].IsInt()) return std::nullopt;
+                    const auto value = el[i].GetInt();
+                    std::memcpy(reinterpret_cast<uint8_t*>(&dmgSrc) + sizeof(value) * i,
+                                &value, sizeof(value));
+                }
 
                 return dmgSrc;
             });
@@ -141,10 +142,11 @@ namespace TH12 {
                 AddJsonVectorArray(reimuADmgSrcs, {
                     rapidjson::Value dmgSrcArray(rapidjson::kArrayType);
 
-                    int32_t* p = (int32_t*)(&el);
-                    size_t count = sizeof(PlayerDamageSource) / sizeof(int32_t);
-                    for (size_t i = 0; i < count; ++i)
-                        dmgSrcArray.PushBack(p[i], jalloc);
+                    for (size_t i = 0; i < sizeof(PlayerDamageSource); i += sizeof(int32_t)) {
+                        int32_t value;
+                        std::memcpy(&value, reinterpret_cast<const uint8_t*>(&el) + i, sizeof(value));
+                        dmgSrcArray.PushBack(value, jalloc);
+                    }
 
                     return dmgSrcArray;
                 });
@@ -532,7 +534,8 @@ namespace TH12 {
             TH_SCORE, TH_LIFE, TH_LIFE_FRAGMENT, TH_BOMB, TH_BOMB_FRAGMENT,
             TH_POWER, TH_VALUE, TH_GRAZE, TH12_UFO_SIDE, TH12_VENTRA_1, TH12_VENTRA_2, TH12_VENTRA_3 };
 
-        int mChapterSetup[7][2] {
+        friend class THGuiRep;
+        static constexpr int mChapterSetup[7][2] {
             { 3, 2 },
             { 3, 2 },
             { 4, 3 },
@@ -545,12 +548,18 @@ namespace TH12 {
         int mDiffculty = 0;
     };
     class THGuiRep : public Gui::GameGuiWnd {
-        THGuiRep() noexcept
-        {
-        }
+        THGuiRep() noexcept = default;
         SINGLETON(THGuiRep)
     public:
 
+#ifdef THPRAC_PORTABLE
+        void CheckReplay(const std::vector<uint8_t>& bytes)
+        {
+            mParamStatus = ReplayLoadParam(bytes, mRepParam, "t12r",
+                THGuiPrac::mChapterSetup, th_sections_cba, th_sections_cbt);
+            if (!mParamStatus) mRepParam.Reset();
+        }
+#else
         void CheckReplay()
         {
             uint32_t index = GetMemContent(0x4b4530, 0x5a78);
@@ -564,9 +573,14 @@ namespace TH12 {
             else
                 mRepParam.Reset();
         }
+#endif
 
         bool mRepStatus = false;
+#ifdef THPRAC_PORTABLE
+        void State(int state, const std::vector<uint8_t>& bytes = {})
+#else
         void State(int state)
+#endif
         {
             switch (state) {
             case 1:
@@ -575,12 +589,16 @@ namespace TH12 {
                 thPracParam.Reset();
                 break;
             case 2:
+#ifdef THPRAC_PORTABLE
+                CheckReplay(bytes);
+#else
                 CheckReplay();
+#endif
                 break;
             case 3:
                 mRepStatus = true;
                 if (mParamStatus)
-                    memcpy(&thPracParam, &mRepParam, sizeof(THPracParam));
+                    thPracParam = mRepParam;
                 break;
             default:
                 break;
@@ -2004,10 +2022,17 @@ namespace TH12 {
         else
             return th_sections_bgm[thPracParam.section];
     }
+#ifdef THPRAC_PORTABLE
+    bool THSaveReplay(std::vector<uint8_t>& bytes, size_t limit)
+    {
+        return ReplaySaveParam(bytes, thPracParam.GetJson(), limit);
+    }
+#else
     void THSaveReplay(char* repName)
     {
         ReplaySaveParam(mb_to_utf16(repName, 932).c_str(), thPracParam.GetJson());
     }
+#endif
     __declspec(noinline) void TH12AddVentra(int ventra)
     {
         int32_t item_struct = GetMemAddr(0x4b44f0, 0x171254);
