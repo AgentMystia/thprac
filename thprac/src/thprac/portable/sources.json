@@ -280,6 +280,45 @@
       "textures": true,
       "backendTextures": true,
       "bindingHeader": "portable/th06/bindings.hpp"
+    },
+    "th08": {
+      "game": {
+        "web/cpp/game/TitleSupport": "web/cpp/game/TitleMenus",
+        "web/cpp/game/TitleView": "web/cpp/game/TitleView",
+        "web/cpp/game/GameApplication": "web/cpp/game/GameApplication",
+        "web/cpp/game/EclProgram": "web/cpp/game/EclProgram",
+        "web/cpp/game/GameplayScene": "web/cpp/game/GameplayScene",
+        "web/cpp/game/GuiFlow": "web/cpp/game/GuiFlow",
+        "web/cpp/game/EclVariables": "web/cpp/game/EclVm",
+        "web/cpp/game/GraphicsMath": "web/cpp/game/GraphicsMath",
+        "web/cpp/game/PlayerLife": "web/cpp/game/PlayerLife",
+        "web/cpp/game/PlayerBomb": "web/cpp/game/PlayerBomb",
+        "web/cpp/game/EnemyPhases": "web/cpp/game/EnemyPopulation",
+        "web/cpp/game/EclLifecycle": "web/cpp/game/EclVm",
+        "web/cpp/game/EnemyDamage": "web/cpp/game/EnemyDamage",
+        "web/cpp/game/EnemyContact": "web/cpp/game/EnemyContact",
+        "web/cpp/game/SpellSystem": "web/cpp/game/SpellSystem",
+        "web/cpp/game/SpellHistory": "web/cpp/game/SpellHistory",
+        "web/cpp/game/SpellDrawing": "web/cpp/game/SpellDrawing",
+        "web/cpp/game/GuiController": "web/cpp/game/GuiController"
+      },
+      "host": {
+        "web/cpp/platform/BrowserRuntime": "web/cpp/platform/BrowserRuntime",
+        "portable/sdl/Renderer": "portable/sdl/Renderer"
+      },
+      "web": {},
+      "native": {},
+      "includes": [
+        "web/cpp",
+        "web/cpp/game",
+        "web/cpp/sdl",
+        "web/cpp/platform",
+        "portable/sdl",
+        "desktop",
+        "portable/input",
+        "portable",
+        "web/cpp/multiplayer"
+      ]
     }
   }
 }
