@@ -99,6 +99,38 @@
       },
       "web": {},
       "native": {}
+    },
+    "th14": {
+      "game": {
+        "runtimes/th12/th12_web/cpp/game/GameSession": "runtimes/th12/th12_web/cpp/game/GameSession",
+        "runtimes/th12/th12_web/cpp/game/TitleMenu": "runtimes/th12/th12_web/cpp/game/TitleMenu",
+        "runtimes/th12/th12_web/cpp/game/TitleOptions": "runtimes/th12/th12_web/cpp/game/TitleMenu",
+        "runtimes/th12/th12_web/cpp/game/TitleTh14": "runtimes/th12/th12_web/cpp/game/TitleMenu",
+        "runtimes/th12/th12_web/cpp/game/EclResource": "runtimes/th12/th12_web/cpp/game/EclResource",
+        "runtimes/th12/th12_web/cpp/game/ReplayRecorder": "runtimes/th12/th12_web/cpp/game/ReplayRecorder",
+        "runtimes/th12/th12_web/cpp/game/ShotCallbacksTh14": "runtimes/th12/th12_web/cpp/game/ShotManager",
+        "runtimes/th12/th12_web/cpp/game/Replay": "runtimes/th12/th12_web/cpp/game/Replay",
+        "runtimes/th12/th12_web/cpp/game/PlayerFrame": "runtimes/th12/th12_web/cpp/game/PlayerFrame",
+        "runtimes/th12/th12_web/cpp/game/EnemyState": "runtimes/th12/th12_web/cpp/game/EnemyState",
+        "runtimes/th12/th12_web/cpp/game/EnemyFrame": "runtimes/th12/th12_web/cpp/game/EnemyFrame",
+        "runtimes/th12/th12_web/cpp/game/EnemyTh14Commands": "runtimes/th12/th12_web/cpp/game/EnemyCommands",
+        "runtimes/th12/th12_web/cpp/game/SpellController": "runtimes/th12/th12_web/cpp/game/GameBattle",
+        "runtimes/th12/th12_web/cpp/game/StageCompletion": "runtimes/th12/th12_web/cpp/game/StageCompletion",
+        "runtimes/th12/th12_web/cpp/game/ItemRewards": "runtimes/th12/th12_web/cpp/game/ItemRewards"
+      },
+      "host": {
+        "runtimes/th12/portable/sdl/Renderer": "runtimes/th12/portable/sdl/Renderer",
+        "runtimes/th12/th12_web/cpp/sdl/AudioDevice": "runtimes/th12/th12_web/cpp/sdl/AudioDevice"
+      },
+      "web": {},
+      "native": {},
+      "includes": [
+        "runtimes/th12/th12_web/cpp",
+        "runtimes/th12/th12_web/cpp/game",
+        "runtimes/th12/th12_web/cpp/sdl",
+        "runtimes/th12/portable/sdl",
+        "desktop"
+      ]
     }
   }
 }
