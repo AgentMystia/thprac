@@ -4,6 +4,8 @@
 #include "backends/imgui_impl_opengl3.h"
 #include <SDL3/SDL.h>
 #include <eagler/presentation/SdlGameViewport.hpp>
+#include <eagler/thprac/PracticeSdlKeyboard.hpp>
+#include <cstring>
 #include <cfloat>
 #include <cmath>
 #include <deque>
@@ -79,6 +81,8 @@ void ImplWin32UpdateMousePos(bool)
 {
     auto& io = ImGui::GetIO();
     std::copy_n(previous, 256, io.KeysDown);
+    eagler::thprac::sdl_keyboard_frame(io);
+    for (int i = 0; i < 256; ++i) io.KeysDown[i] |= previous[i];
     auto& p = pointer;
     // ImGui 1.82 polls once per frame. A drag ends after its final position reaches the active widget.
     Pointer::Sample sample{p.pos, p.down};
@@ -102,7 +106,24 @@ void reset_input() {
     std::fill_n(previous,256,false);
     g_input_opt.reset();
     g_fast_re_opt.fast_retry_count_down=0;
-    pointer={};
+    touches.reset();
+    cancel_pointer();
+}
+
+void cancel_pointer() { pointer = {}; }
+
+PointerHit pointer_hit(float x, float y)
+{
+    if (!g_gameGuiContext) return PointerHit::None;
+    const auto& context = *g_gameGuiContext;
+    if (context.OpenPopupStack.Size) return PointerHit::Widget;
+    for (int i = context.Windows.Size - 1; i >= 0; --i) {
+        const auto* window = context.Windows[i];
+        if (!window->Active || window->Hidden || (window->Flags & ImGuiWindowFlags_NoMouseInputs)
+            || !window->OuterRectClipped.Contains({x, y})) continue;
+        return std::strcmp(window->Name, "igi") == 0 ? PointerHit::Tracker : PointerHit::Widget;
+    }
+    return PointerHit::None;
 }
 
 void pointer_position(int type, float x, float y) {
