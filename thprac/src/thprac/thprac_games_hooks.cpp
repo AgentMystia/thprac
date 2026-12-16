@@ -1466,7 +1466,7 @@ void GetDeviceState_Changed(uint8_t (&state)[256])
 
 
 HRESULT STDMETHODCALLTYPE GetDeviceState_Changed(LPDIRECTINPUTDEVICE8 thiz, DWORD num, LPVOID state);
-BOOL WINAPI GetKeyboardState_Changed(Puint8_t keyBoardState)
+BOOL WINAPI GetKeyboardState_Changed(PBYTE keyBoardState)
 {
     HRESULT res;
     if (g_input_opt.g_keyboardAPI == InputOpt::KeyboardAPI::Force_dinput8KeyAPI || g_input_opt.g_keyboardAPI == InputOpt::KeyboardAPI::Force_RawInput) {
