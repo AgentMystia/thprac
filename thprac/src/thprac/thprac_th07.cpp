@@ -109,6 +109,9 @@ namespace TH07 {
             ParseJson();
 
             ForceJsonValue(game, "th07");
+#ifdef THPRAC_PORTABLE
+            if (!ReadLegacyPractice(param, 7)) return false;
+#endif
             GetJsonValue(mode);
             GetJsonValue(stage);
             GetJsonValue(section);

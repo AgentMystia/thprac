@@ -22,7 +22,8 @@ export function practiceSources({workspace, game, common = resolve(workspace, '.
     resolve(purple, '../3rdParties/rapidcsv')];
   const includes = [hooks, ...libraries, ...(recipe.includes ?? ['web/cpp/game', 'web/cpp/sdl', 'portable/sdl', 'desktop'])
     .map(name => resolve(workspace, name))];
-  const headers = [plan, import.meta.filename, resolve(imgui, 'imgui_user.inl'),
+  const bindingHeaders = (recipe.bindingHeaders ?? []).map(path => resolve(workspace, path));
+  const headers = [plan, import.meta.filename, ...bindingHeaders, resolve(imgui, 'imgui_user.inl'),
     ...headerInputs(...libraries), ...['CMakeLists.txt', 'bind.py', 'hooks.hpp', 'main.cpp', 'rewrite.hpp']
       .map(name => resolve(hooks, name))];
   const flags = [...(recipe.font ? ['-DTHPRAC_INSTALLED_FONT=1'] : []),
@@ -61,7 +62,8 @@ export function practiceSources({workspace, game, common = resolve(workspace, '.
     const jobs = Math.max(1, Math.min(4, Number(env.TH_BUILD_JOBS) || 4));
     for (let i = 0; i < hosts.length; i += jobs) {
       await Promise.all(hosts.slice(i, i + jobs).map(file => weave(file, replacements.get(file),
-        ['--header', resolve(purple, 'portable/sdl.hpp'), '--header', units.get(file), '--header', index,
+        ['--header', resolve(purple, 'portable/sdl.hpp'), '--header', units.get(file),
+          ...bindingHeaders.flatMap(path => ['--header', path]), '--header', index,
           '--gate', '::THPrac::Sdl::enabled'])));
     }
     return replacements;

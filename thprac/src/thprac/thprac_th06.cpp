@@ -153,21 +153,33 @@ namespace TH06 {
                 return;
             is_save_loaded = true;
 #ifdef THPRAC_PORTABLE
-            if(auto* file=FileSystem::OpenFileStream("score06.dat","rb")) {
-                int version=0;Save candidate;
-                if(SDL_ReadIO(file,&version,sizeof(version))==sizeof(version) && version==1 &&
-                    SDL_ReadIO(file,&candidate,sizeof(candidate))==sizeof(candidate))save_total=candidate;
+            Save candidate{};
+            auto* file = FileSystem::OpenFileStream("score06.dat", "rb");
+            if (file) {
+                int version = 0;
+                if (SDL_ReadIO(file, &version, sizeof(version)) == sizeof(version) && version == 1 &&
+                    SDL_ReadIO(file, &candidate, sizeof(candidate)) == sizeof(candidate))
+                    save_total = candidate;
                 SDL_CloseIO(file);
-            } else if(auto* file=FileSystem::OpenFileStream("spell_capture.dat","rb")) {
-                Save candidate{};
-                if(SDL_ReadIO(file,&candidate.SC_History,sizeof(candidate.SC_History))==sizeof(candidate.SC_History)) {
-                    SDL_ReadIO(file,&candidate.timePlayer,sizeof(candidate.timePlayer));
-                    for(auto& row:candidate.timePlayer)for(auto& value:row)
-                        value=std::clamp<std::int64_t>(value,0,INT64_MAX/1000000)*1000000;
-                    save_total=candidate;
-                }
-                SDL_CloseIO(file);
+                return;
             }
+            file = FileSystem::OpenFileStream("spell_capture.dat", "rb");
+            if (!file) return;
+            // The old file may end at the counter table. An incomplete
+            // timestamp table cannot be interpreted as whole milliseconds.
+            auto& counts = candidate.SC_History;
+            if (SDL_ReadIO(file, counts, sizeof(counts)) == sizeof(counts)) {
+                auto& times = candidate.timePlayer;
+                if (SDL_ReadIO(file, times, sizeof(times)) != sizeof(times)) {
+                    std::memset(times, 0, sizeof(times));
+                } else {
+                    for (auto& row : times)
+                        for (auto& ms : row)
+                            ms = std::clamp<int64_t>(ms, 0, INT64_MAX / 1000000) * 1000000;
+                }
+                save_total = candidate;
+            }
+            SDL_CloseIO(file);
 #else
             PushCurrentDirectory(L"%appdata%\\ShanghaiAlice\\th06");
             auto fs_new = ::std::fstream("score06.dat", ::std::ios::in | ::std::ios::binary);
@@ -222,37 +234,37 @@ namespace TH06 {
 #endif
         }
 
-        void AddAttempt(int spell_id, byte diff, byte player_type)
+    private:
+        void CountSpell(int spell_id, byte diff, byte player_type, TH06SpellState state)
         {
 #ifdef THPRAC_PORTABLE
             if (unsigned(spell_id) >= 65 || diff >= 5 || player_type >= 4 || !mutableGame()) return;
 #endif
             LoadSave();
-            save_total.SC_History[spell_id][diff][player_type][1]++;
-            save_current.SC_History[spell_id][diff][player_type][1]++;
+            for (auto* save : {&save_total, &save_current}) {
+                auto& count = save->SC_History[spell_id][diff][player_type][state];
+#ifdef THPRAC_PORTABLE
+                if (count == INT32_MAX) continue;
+#endif
+                ++count;
+            }
             SaveSave();
+        }
+
+    public:
+        void AddAttempt(int spell_id, byte diff, byte player_type)
+        {
+            CountSpell(spell_id, diff, player_type, Attempt);
         }
 
         void AddCapture(int spell_id, byte diff, byte player_type)
         {
-#ifdef THPRAC_PORTABLE
-            if (unsigned(spell_id) >= 65 || diff >= 5 || player_type >= 4 || !mutableGame()) return;
-#endif
-            LoadSave();
-            save_total.SC_History[spell_id][diff][player_type][0]++;
-            save_current.SC_History[spell_id][diff][player_type][0]++;
-            SaveSave();
+            CountSpell(spell_id, diff, player_type, Capture);
         }
 
         void AddTimeOut(int spell_id, byte diff, byte player_type)
         {
-#ifdef THPRAC_PORTABLE
-            if (unsigned(spell_id) >= 65 || diff >= 5 || player_type >= 4 || !mutableGame()) return;
-#endif
-            LoadSave();
-            save_total.SC_History[spell_id][diff][player_type][2]++;
-            save_current.SC_History[spell_id][diff][player_type][2]++;
-            SaveSave();
+            CountSpell(spell_id, diff, player_type, Timeout);
         }
 
         void IncreaseGameTime()
@@ -269,8 +281,12 @@ namespace TH06 {
                 return;
             }
             previous = now;
-            save_total.timePlayer[diff][shot] += delta;
-            save_current.timePlayer[diff][shot] += delta;
+            auto advance = [delta](int64_t& time) {
+                time = std::max<int64_t>(time, 0);
+                time += int64_t(std::min<uint64_t>(delta, INT64_MAX - time));
+            };
+            advance(save_total.timePlayer[diff][shot]);
+            advance(save_current.timePlayer[diff][shot]);
             elapsed += delta;
             if (elapsed >= 180000000000ULL) {
                 elapsed = 0;
@@ -310,18 +326,32 @@ namespace TH06 {
         
         int GetTotalSpellCardCount(int spell_id, int diff, int player_type, TH06SpellState state)
         {
+#ifdef THPRAC_PORTABLE
+            if (unsigned(spell_id) >= 65 || unsigned(diff) >= 5 || unsigned(player_type) >= 4 ||
+                unsigned(state) >= 3) return 0;
+#endif
             return save_total.SC_History[spell_id][diff][player_type][state];
         }
         int GetCurrentSpellCardCount(int spell_id, int diff, int player_type, TH06SpellState state)
         {
+#ifdef THPRAC_PORTABLE
+            if (unsigned(spell_id) >= 65 || unsigned(diff) >= 5 || unsigned(player_type) >= 4 ||
+                unsigned(state) >= 3) return 0;
+#endif
             return save_current.SC_History[spell_id][diff][player_type][state];
         }
         int64_t GetTotalGameTime(int diff, int player_type)
         {
+#ifdef THPRAC_PORTABLE
+            if (unsigned(diff) >= 5 || unsigned(player_type) >= 4) return 0;
+#endif
             return save_total.timePlayer[diff][player_type];
         }
         int64_t GetCurrentGameTime(int diff, int player_type)
         {
+#ifdef THPRAC_PORTABLE
+            if (unsigned(diff) >= 5 || unsigned(player_type) >= 4) return 0;
+#endif
             return save_current.timePlayer[diff][player_type];
         }
     };
@@ -407,6 +437,9 @@ namespace TH06 {
             ParseJson();
 
             ForceJsonValue(game, "th06");
+#ifdef THPRAC_PORTABLE
+            if (!ReadLegacyPractice(param, 6)) return false;
+#endif
             GetJsonValue(mode);
             GetJsonValue(stage);
             GetJsonValue(section);

@@ -203,6 +203,7 @@
       "native": {}
     },
     "th12": {
+      "bindingHeaders": ["src/game/GameSession.hpp"],
       "game": {
         "src/game/GameSession": "src/game/GameState",
         "src/game/StageFlow": "src/game/StageFlow",

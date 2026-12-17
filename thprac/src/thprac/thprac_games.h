@@ -445,6 +445,40 @@ bool CloneReplayWithParams(const std::wstring& rep_path, const std::string& para
     if (!param.HasMember(#value_name) || param[#value_name] != comparator) \
         return false;
 #ifdef THPRAC_PORTABLE
+// T6RP / T7RP used a nested JSON envelope before switching to the
+// original flat THPracParam payload. Only the old wire format clamps values.
+// The caller checks the outer game name before extracting its parameters.
+template<class Document>
+bool ReadLegacyPractice(Document& param, int lastStage)
+{
+    if (!param.HasMember("schema")) return !param.HasMember("params");
+    const auto& schema = param["schema"];
+    if ((schema != "thprac/portable-replay/1" && schema != "eagler-touhou/thprac-replay/1" &&
+         schema != "eagler-touhou/thprac-session/1") ||
+        !param.HasMember("params") || !param["params"].IsObject()) return false;
+    Document body;
+    body.CopyFrom(param["params"], body.GetAllocator());
+    if (body.HasMember("game") && body["game"] != param["game"]) return false;
+    for (auto field : {"dlg", "rankLock"})
+        if (body.HasMember(field) && !body[field].IsBool()) return false;
+    struct Limit { const char* key; int64_t high; };
+    const Limit limits[] {
+        {"mode", 1}, {"stage", lastStage}, {"section", 19999}, {"phase", 64}, {"frame", INT32_MAX},
+        {"score", 9999999990LL}, {"life", 8}, {"bomb", 8}, {"power", 128}, {"graze", 99999},
+        {"point", 9999}, {"point_total", 9999}, {"point_stage", 9999}, {"cherry", 9999990},
+        {"cherryMax", 9999990}, {"cherryPlus", 50000}, {"spellBonus", 30}, {"rank", 99}, {"fakeType", 4}
+    };
+    for (auto [key, high] : limits) {
+        if (!body.HasMember(key)) continue;
+        auto& value = body[key];
+        if (!value.IsInt64()) return false;
+        const auto number = value.GetInt64();
+        value.SetInt64(number < 0 ? 0 : number > high ? high : number);
+    }
+    param.Swap(body);
+    return true;
+}
+
 template<class T, class Value>
 bool ReadReplayNumber(T& target, const Value& value)
 {
