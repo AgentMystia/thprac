@@ -2759,6 +2759,24 @@ void TH11Init()
         repeatedKeys = repeat;
     }
 
+    // The two character layouts place the original list at different x
+    // coordinates. Keep the common title and let the original menu own its
+    // transitions, even while the practice window replaces the stage list.
+    MOD_HOOK(th11::TitleMenu::create, CANCEL_WITH)
+    std::optional<uint32_t> th11_disable_bg_1(const th11::TitleMenu& self, int32_t script)
+    {
+        if (g_gameGuiContext && self.screen == th11::TitleScreen::Practice &&
+            self.substate == 0 && script == 105 + self.selection.character)
+            return 0u;
+        return std::nullopt;
+    }
+
+    MOD_HOOK(th11::TitleMenu::queue_ascii, CANCEL_IF)
+    bool th11_disable_bg_2(const th11::TitleMenu& self)
+    {
+        return g_gameGuiContext && self.screen == th11::TitleScreen::Practice;
+    }
+
     MOD_HOOK(th11::TitleMenu::practice, CANCEL_IF)
     bool th11_prac_menu(th11::TitleMenu& self, uint32_t pressed)
     {

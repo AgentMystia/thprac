@@ -143,6 +143,7 @@
         "web/cpp/game/GameSession": "web/cpp/game/GameSession",
         "web/cpp/game/TitleMenu": "web/cpp/game/TitleMenu",
         "web/cpp/game/TitleOptions": "web/cpp/game/TitleMenu",
+        "web/cpp/game/TitleText": "web/cpp/game/TitleMenu",
         "web/cpp/game/GameBattle": "web/cpp/game/GameBattle",
         "web/cpp/game/PlayerMotion": "web/cpp/game/PlayerMotion",
         "web/cpp/game/ReplayRecorder": "web/cpp/game/ReplayRecorder",
