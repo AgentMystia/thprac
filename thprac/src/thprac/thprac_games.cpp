@@ -1,3 +1,4 @@
+#include <cstring>
 #ifdef THPRAC_PORTABLE
 #include <array>
 #include "thprac_gui_impl_win32.h"
@@ -18,7 +19,6 @@
 #include <cfloat>
 #include <deque>
 #include <filesystem>
-#include <cstring>
 #endif
 #include "thprac_games.h"
 #include "thprac_launcher_cfg.h"
@@ -508,11 +508,14 @@ bool GameGuiInit(Gui::ingame_input_gen_t input_gen, intptr_t reg1, intptr_t reg2
         }
 
         LauncherSettingGet("pauseBGM_06", g_adv_igi_options.th06_pauseBGM);
+#endif
+        g_adv_igi_options.th06_autoname = false;
+        g_adv_igi_options.th06_autoname_name[0] = '\0';
         LauncherSettingGet("autoInputName_06", g_adv_igi_options.th06_autoname);
         std::string name06 = "";
         LauncherSettingGet("autoName_06", name06);
         if (name06.size() >= 1 && name06.size() <= 9) {
-            strcpy_s(g_adv_igi_options.th06_autoname_name, name06.c_str());
+            std::memcpy(g_adv_igi_options.th06_autoname_name, name06.c_str(), name06.size() + 1);
             static std::string allowed = ".,:;~@+-/*=%(){}[]<>#!?'\"$ ";
             for (int i = 0; i < std::ssize(name06); i++)
             {
@@ -535,7 +538,6 @@ bool GameGuiInit(Gui::ingame_input_gen_t input_gen, intptr_t reg1, intptr_t reg2
             }
         }
 
-#endif
         LauncherSettingGet("always_save_score_hist_07", g_adv_igi_options.th07_save_score_always);
 
         LauncherSettingGet("forceLS_08", g_adv_igi_options.th08_forceLS);
@@ -1551,6 +1553,20 @@ LegacyReplay LegacyFormat(std::span<const uint8_t> file)
     return {};
 }
 
+// Both writers append the terminating NUL, then pad the block to four bytes.
+// A USER chain can start at an unaligned file offset.
+bool DecodePracticeText(const uint8_t* bytes, size_t length, std::string& param)
+{
+    if (!length || length % 4) return false;
+    const auto* text = reinterpret_cast<const char*>(bytes);
+    const auto size = strnlen(text, length);
+    if (!size || size == length || length - size > 4 ||
+        !std::all_of(text + size, text + length, [](char c) { return c == 0; }))
+        return false;
+    param.assign(text, size);
+    return true;
+}
+
 // The trailer itself is unencrypted. The game's checksum still runs through
 // it with the same key progression as the rest of the encrypted payload.
 uint32_t LegacyChecksum(std::span<const uint8_t> file, LegacyReplay format)
@@ -1680,11 +1696,7 @@ bool ReplayLoadParam(std::span<const uint8_t> file, std::string& param)
         std::memcpy(&checksum, file.data() + 8, 4);
         if (!length || length % 4 || length > end - 8 - format.header ||
             checksum != LegacyChecksum(file, format)) return false;
-        const auto* data = reinterpret_cast<const char*>(file.data() + end - 8 - length);
-        const auto size = strnlen(data, length);
-        if (!size || size == length) return false;
-        param.assign(data, size);
-        return true;
+        return DecodePracticeText(file.data() + end - 8 - length, length, param);
     }
 #else
 bool ReplayLoadParam(const wchar_t* rep_path, std::string& param)
@@ -1753,16 +1765,7 @@ bool ReplayLoadParam(const wchar_t* rep_path, std::string& param)
                     if (memcmp(&userMagic, "USER", 4)) break;
                     if (!memcmp(&userNo, "PRAC", 4)) {
 #ifdef THPRAC_PORTABLE
-                        const auto* buf = reinterpret_cast<const char*>(file.data() + pos + 12);
-                        const auto size = strnlen(buf, userLength - 12);
-                        // Upstream aligns each USER chunk, not the beginning of the chain.
-                        // The terminating NUL and at most three padding bytes are mandatory.
-                        const auto padding = userLength - 12 - size;
-                        if (!size || (userLength & 3) || !padding || padding > 4 ||
-                            !std::all_of(buf + size, buf + userLength - 12, [](char c) { return c == 0; }))
-                            return false;
-                        param.assign(buf, size);
-                        return true;
+                        return DecodePracticeText(file.data() + pos + 12, userLength - 12, param);
 #else
                         char* buf = (char*)malloc(userLength - 12 + 1);
                         if (!buf)

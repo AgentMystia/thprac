@@ -14,6 +14,7 @@
 #include <iterator>
 #include <limits>
 #include <type_traits>
+#include <utility>
 #endif
 #define BOSS_MOVE_DOWN_RANGE_INIT 0.5
 
@@ -378,7 +379,7 @@ bool ReplaySaveParam(std::vector<uint8_t>& file, const std::string& param, size_
 bool ReplayLoadParam(std::span<const uint8_t> file, std::string& param);
 
 template<class Param, class Chapters, class Appearance, class Type>
-bool ReplayLoadParam(std::span<const uint8_t> file, Param& out, const char (&magic)[5],
+bool ReplayLoadParam(std::span<const uint8_t> file, Param& destination, const char (&magic)[5],
                      const Chapters& chapters, const Appearance& appearance, const Type& type,
                      int variantStage = -1, bool spellPractice = false)
 {
@@ -389,28 +390,34 @@ bool ReplayLoadParam(std::span<const uint8_t> file, Param& out, const char (&mag
         if (offset < 0x24) return false;
     }
     std::string json;
-    if (!ReplayLoadParam(file, json) || !out.ReadJson(json)) return false;
-    if (!out.mode) return true;
-    if (out.mode == 2) return spellPractice && !out.section && !out.stage;
-    const auto stage = static_cast<size_t>(out.stage);
-    const auto id = out.section;
-    if (out.mode != 1 || stage >= std::size(chapters) || id < 0) return false;
-    if (!id) return true;
-    if (id >= 10000) {
-        const auto& count = chapters[stage];
-        return size_t(id - 10000) / 100 == stage + 1 &&
-               id % 100 > 0 && id % 100 <= count[0] + count[1];
-    }
-    const auto contains = [&](const auto& table) {
-        for (size_t i = 0; i < std::size(table); ++i) {
-            if (i != stage && (out.stage != variantStage || i < std::size(chapters))) continue;
-            for (const auto& group : table[i])
-                for (const auto entry : group)
-                    if (entry == id) return true;
+    Param candidate{};
+    if (!ReplayLoadParam(file, json) || !candidate.ReadJson(json)) return false;
+    const auto valid = [&] {
+        if (!candidate.mode) return true;
+        if (candidate.mode == 2) return spellPractice && !candidate.section && !candidate.stage;
+        const auto stage = static_cast<size_t>(candidate.stage);
+        const auto id = candidate.section;
+        if (candidate.mode != 1 || stage >= std::size(chapters) || id < 0) return false;
+        if (!id) return true;
+        if (id >= 10000) {
+            const auto& count = chapters[stage];
+            return size_t(id - 10000) / 100 == stage + 1 &&
+                   id % 100 > 0 && id % 100 <= count[0] + count[1];
         }
-        return false;
+        const auto contains = [&](const auto& table) {
+            for (size_t i = 0; i < std::size(table); ++i) {
+                if (i != stage && (candidate.stage != variantStage || i < std::size(chapters))) continue;
+                for (const auto& group : table[i])
+                    for (const auto entry : group)
+                        if (entry == id) return true;
+            }
+            return false;
+        };
+        return contains(appearance) || contains(type);
     };
-    return contains(appearance) || contains(type);
+    if (!valid()) return false;
+    destination = std::move(candidate);
+    return true;
 }
 
 #else

@@ -3893,6 +3893,26 @@ namespace TH08 {
     MOD_HOOK(th08::update_player_bomb, REDIRECT_CALL, &th08::PlayerBombActions::set_bombs, 1)
     void zeroBombs(th08::PlayerBombActions& a, int n) { if (!(mask() & 4)) a.set_bombs(n); }
 
+    MOD_HOOK(th08::GameplayScene::update_ascii, BEFORE_CALL, &th08::GameplayScene::synchronize)
+    void th08_unpause_prevent_desync(th08::GameplayScene& self)
+    {
+        const auto& menu = self.menus.context;
+        if (!mutableGame() || &app->game != &self || self.playing_replay || menu.replay() ||
+            !self.paused || menu.pause_state || menu.supervisor_state != 2 || !self.dialogue.present())
+            return;
+
+        // The pause job runs before recording. Mask the new sample, never
+        // the previous frame already published from the replay stream.
+        self.menus.context.keys &= ~th08::Shoot;
+        self.previous_input &= ~th08::Shoot;
+        if (self.recording_game) {
+            self.recording.input.physical &= ~th08::Shoot;
+        } else {
+            self.player_state.input.buttons &= ~th08::Shoot;
+            self.dialogue_context.input &= ~th08::Shoot;
+        }
+    }
+
     MOD_HOOK(th08::GameplayScene::update_player, HEAD)
     void player(th08::GameplayScene& self)
     {

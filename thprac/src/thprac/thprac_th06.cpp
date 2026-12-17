@@ -118,6 +118,27 @@ namespace TH06 {
         int lifeThreshold;
     } g_boss_indicator;
 
+    // Both result keyboards use eight cells. A replay may inherit the score name.
+    // A negative result leaves the game's initial cursor untouched.
+    static int AutoName(char* cells, bool replay)
+    {
+        if (!g_adv_igi_options.th06_autoname) return -1;
+        if (replay) {
+            for (int i = 7; i >= 0; --i)
+                if (cells[i] && cells[i] != ' ') return i;
+        }
+        const auto* name = g_adv_igi_options.th06_autoname_name;
+        if (!name[0]) return -1;
+        int size = 0;
+        while (size < 8 && name[size]) {
+            cells[size] = name[size] == '~' ? '\xA5' : name[size];
+            ++size;
+        }
+        if (replay)
+            for (int i = size; i < 8; ++i) cells[i] = ' ';
+        return size - 1;
+    }
+
     bool THBGMTest();
     void DisableShakeScreenEffect();
     using std::pair;
@@ -3985,6 +4006,23 @@ namespace TH06 {
         return direct;
     }
 
+    MOD_HOOK(ResultScreen::HandleResultKeyboard, AFTER_STORE, &ResultScreen::cursor)
+    void th06_autoName_score(ResultScreen& self)
+    {
+        const int cursor = AutoName(self.hscr.name, false);
+        if (cursor >= 0) self.cursor = cursor;
+    }
+
+    MOD_HOOK(ResultScreen::HandleReplaySaveKeyboard, TAIL)
+    void th06_autoName_rep(ResultScreen& self)
+    {
+        // New slot and overwrite confirmation both reach the final return
+        // after resetting frameTimer. Do not refill while the user edits.
+        if (self.resultScreenState != RESULT_SCREEN_STATE_WRITING_REPLAY_NAME || self.frameTimer != 0) return;
+        const int cursor = AutoName(self.replayName, true);
+        if (cursor >= 0) self.cursor = cursor;
+    }
+
     static void filterResume()
     {
         if (g_GameManager.isInReplay) return;
@@ -4721,81 +4759,20 @@ namespace TH06 {
         g_lock_timer++;
     })
 
-    EHOOK_DY(th06_autoName_score,0x42BE49,5,{
-        if (g_adv_igi_options.th06_autoname){
-            int size = strlen(g_adv_igi_options.th06_autoname_name);
-            if (size > 8)
-                size = 8;
-            if (size >= 1){
-                *(DWORD*)(pCtx->Eax + 0x10) = size - 1;
-                for (int i = 0; i < size; i++) {
-                    *(char*)(pCtx->Eax + 0x5193 + i) = (g_adv_igi_options.th06_autoname_name[i] == '~') ? '\xA5' : g_adv_igi_options.th06_autoname_name[i]; // red slash = 0xA5
-                }
-            }
-        }
+    EHOOK_DY(th06_autoName_score, 0x42BE49, 5, {
+        const int cursor = AutoName(reinterpret_cast<char*>(pCtx->Eax + 0x5193), false);
+        if (cursor >= 0) *reinterpret_cast<DWORD*>(pCtx->Eax + 0x10) = cursor;
     })
-    EHOOK_DY(th06_autoName_rep_overwrite, 0x42D085,7,
-    {
-        if (g_adv_igi_options.th06_autoname) {
-            bool set_name = true;
-            int name_len = 0;
-            for (int i = 0; i < 8; i++) {
-                char ch = *(char*)(pCtx->Eax + 0x34 + i);
-                if (ch != ' ' && ch!=0) {
-                    set_name = false;
-                    name_len = i;
-                }
-            }
-            if (set_name) {
-                int size = strlen(g_adv_igi_options.th06_autoname_name);
-                if (size > 8)
-                    size = 8;
-                if (size >= 1) {
-                    *(DWORD*)(pCtx->Eax + 0x10) = size - 1;
-                    for (int i = 0; i < 8; i++) {
-                        if (i < size)
-                            *(char*)(pCtx->Eax + 0x34 + i) = (g_adv_igi_options.th06_autoname_name[i] == '~') ? '\xA5' : g_adv_igi_options.th06_autoname_name[i]; // red slash = 0xA5
-                        else
-                            *(char*)(pCtx->Eax + 0x34 + i) = ' ';
-                    }
-                }
-            }else{
-                *(DWORD*)(pCtx->Eax + 0x10) = name_len;
-            }
-        }
+    EHOOK_DY(th06_autoName_rep_overwrite, 0x42D085, 7, {
+        const int cursor = AutoName(reinterpret_cast<char*>(pCtx->Eax + 0x34), true);
+        if (cursor >= 0) *reinterpret_cast<DWORD*>(pCtx->Eax + 0x10) = cursor;
     })
-    EHOOK_DY(th06_autoName_rep, 0x42C8A0,2,
-    {
-        if (g_adv_igi_options.th06_autoname) {
-            bool set_name = true;
-            int name_len = 0;
-            for (int i = 0; i < 8; i++){
-                char ch = *(char*)(pCtx->Eax + 0x34 + i);
-                if (ch != ' ' && ch != 0) {
-                    set_name = false;
-                    name_len = i;
-                }
-            }
-            if (set_name){
-                int size = strlen(g_adv_igi_options.th06_autoname_name);
-                if (size > 8)
-                    size = 8;
-                if (size >= 1) {
-                    *(DWORD*)(pCtx->Eax + 0x10) = size - 1;
-                    for (int i = 0; i < 8; i++) {
-                        if (i < size)
-                            *(char*)(pCtx->Eax + 0x34 + i) = (g_adv_igi_options.th06_autoname_name[i] == '~') ? '\xA5' : g_adv_igi_options.th06_autoname_name[i]; // red slash = 0xA5
-                        else
-                            *(char*)(pCtx->Eax + 0x34 + i) = ' ';
-                    }
-                    pCtx->Eip = 0x42C91C;
-                }
-            }else{
-                *(DWORD*)(pCtx->Eax + 0x10) = name_len;
-                pCtx->Eip = 0x42C91C;
-            }
+    EHOOK_DY(th06_autoName_rep, 0x42C8A0, 2, {
+        const int cursor = AutoName(reinterpret_cast<char*>(pCtx->Eax + 0x34), true);
+        if (cursor >= 0) {
+            *reinterpret_cast<DWORD*>(pCtx->Eax + 0x10) = cursor;
+            pCtx->Eip = 0x42C91C;
         }
-       
     })
     HOOKSET_ENDDEF()
 
