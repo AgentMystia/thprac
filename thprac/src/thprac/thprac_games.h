@@ -26,6 +26,16 @@ namespace THPrac {
     void FastRetry(int thprac_mode);
 
 #ifdef THPRAC_PORTABLE
+    // Pause the sequence without leaving sustained notes in the output device.
+    template<class Send>
+    void SilenceMidiChannels(Send send)
+    {
+        for (int channel = 0; channel < 16; ++channel) {
+            send(0xb0 | channel, 0x7b, 0); // All Notes Off
+            send(0xb0 | channel, 0x79, 0); // Reset All Controllers
+        }
+    }
+
 #ifdef THPRAC_DRAW_TEXTURES
     struct DrawImage {
         int width, height;

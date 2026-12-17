@@ -2930,7 +2930,7 @@ void TH12Init()
     static const std::string& snapshot()
     {
         auto& config = thPracParam;
-        auto profileEnabled = Sdl::enabled;
+        const bool profileEnabled = Sdl::enabled;
         auto toolFlags = replayToolState()[0];
         auto& speed = THAdvOptWnd::singleton().mOptCtx;
         auto& tracker = TH12InGameInfo::singleton();

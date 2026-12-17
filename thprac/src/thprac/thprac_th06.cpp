@@ -3761,8 +3761,35 @@ namespace TH06 {
         return true;
     }
 
+    static std::atomic_bool pauseMusic{false};
+
+    MOD_HOOK(SoundPlayer::MixAudio, GUARD_OUTER_FIELD, &SoundPlayer::backgroundMusic)
+    bool th06_pause_menu_pauseBGM()
+    {
+        // Runs on the mixer thread. Keep mixing SFX without consuming the
+        // BGM stream or advancing a pending fade.
+        return !pauseMusic.load(std::memory_order_relaxed);
+    }
+
+    static void PauseMusic(bool pause)
+    {
+        const bool previous = pauseMusic.exchange(pause, std::memory_order_relaxed);
+        auto* midi = g_Supervisor.midiOutput;
+        if (!midi || g_Supervisor.cfg.musicMode != MIDI || !midi->timerActive) return;
+        if (!pause) {
+            if (previous) midi->SetPaused(false);
+            return;
+        }
+        if (previous && midi->timerPaused) return;
+        midi->SetPaused(true);
+        SilenceMidiChannels([&](u8 status, u8 controller, u8 value) {
+            midi->midiOutDev.SendShortMsg(status, controller, value);
+        });
+    }
+
     void THGuiClose()
     {
+        PauseMusic(false);
         Sdl::interval = 1.0 / 60.0;
         TH06Save::singleton().SaveSave();
         if (g_hitbox_textureID) ReleaseImage(g_hitbox_textureID);
@@ -3779,6 +3806,8 @@ namespace TH06 {
         previousKeys = previous;
         repeatedKeys = repeat & TH_BUTTON_DIRECTION;
         GameGuiBegin(IMPL_DRAW_DATA, !THAdvOptWnd::singleton().IsOpen());
+        PauseMusic(g_adv_igi_options.th06_pauseBGM && liveGame() && g_GameManager.isInGameMenu &&
+            !(*THOverlay::singleton().mElBgm && thPracParam.mode));
         THPauseMenu::singleton().Update();
         THGuiPrac::singleton().Update();
         THGuiRep::singleton().Update();

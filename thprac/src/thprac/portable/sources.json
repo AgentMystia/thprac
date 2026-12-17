@@ -284,6 +284,7 @@
         "src/ItemManager": "src/ItemManager",
         "src/ResultScreen": "src/ResultScreen",
         "src/Stage": "src/Stage",
+        "src/SoundPlayer": "src/SoundPlayer",
         "src/Supervisor": "src/Supervisor"
       },
       "host": {},
@@ -297,7 +298,7 @@
       ],
       "textures": true,
       "backendTextures": true,
-      "bindingHeaders": ["src/AnmManager.hpp", "src/EnemyManager.hpp", "src/Gui.hpp"]
+      "bindingHeaders": ["src/AnmManager.hpp", "src/EnemyManager.hpp", "src/Gui.hpp", "src/SoundPlayer.hpp"]
     },
     "th08": {
       "game": {

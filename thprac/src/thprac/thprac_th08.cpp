@@ -6,6 +6,7 @@
 #include <rapidjson/stringbuffer.h>
 #include <rapidjson/writer.h>
 #include "platform/BrowserRuntime.hpp"
+#include "platform/GameAudioManager.hpp"
 #include "GameApplication.hpp"
 #include <optional>
 #include "GameplayScene.hpp"
@@ -3978,6 +3979,7 @@ namespace TH08 {
     MOD_HOOK(th08::GuiController::draw_clear, MODIFY_VARIABLE, "regular_run", 1)
     bool score(bool enabled) { return allClear(enabled); }
 
+    static bool midiPaused;
     static int lockedSong = -1;
     static bool hold()
     {
@@ -3990,20 +3992,47 @@ namespace TH08 {
     bool play(int s)
     {
         if (hold() && lockedSong == s) return true;
+        midiPaused = false;
         lockedSong = s;
         return false;
     }
 
     MOD_HOOK(th08::BrowserRuntime::menu_music, CANCEL_IF)
-    bool pause(th08::MenuMusic m)
+    bool pause(th08::BrowserRuntime& self, th08::MenuMusic m)
     {
-        return hold() && lockedSong >= 0 && (m == th08::MenuMusic::Stop || m == th08::MenuMusic::Pause);
+        const bool keep = hold();
+        if (m == th08::MenuMusic::Pause) {
+            auto* audio = self.audio.get();
+            const bool pauseMidi = !online() && !keep && g_adv_igi_options.th06_pauseBGM &&
+                self.app.session.display_config.music == 2 && audio && audio->midi.active();
+            if (pauseMidi && !midiPaused)
+                SilenceMidiChannels([&](uint8_t status, uint8_t controller, uint8_t value) {
+                    audio->short_message(status, controller, value);
+                });
+            midiPaused = pauseMidi;
+        } else if (m == th08::MenuMusic::Resume || m == th08::MenuMusic::Stop) {
+            midiPaused = false;
+        }
+        return keep && lockedSong >= 0 && (m == th08::MenuMusic::Stop || m == th08::MenuMusic::Pause);
+    }
+
+    MOD_HOOK(th08::BrowserRuntime::audio_tick, HEAD)
+    void th08_midi_pause(th08::BrowserRuntime& self, uint32_t now)
+    {
+        // Keep the normal tick and its error handling. Discard time spent
+        // paused instead of replaying it on the next music update.
+        if (!midiPaused) return;
+        if (!playing() || online() || !self.audio || !self.audio->midi.active())
+            midiPaused = false;
+        else
+            self.audio->midi_clock = now;
     }
 
     MOD_HOOK(th08::BrowserRuntime::stop_audio, CANCEL_IF)
     bool stop()
     {
         if (hold() && lockedSong >= 0 && app->supervisor.state.keep_resources) return true;
+        midiPaused = false;
         lockedSong = -1;
         return false;
     }
@@ -4136,6 +4165,7 @@ namespace TH08 {
 
     void shutdown()
     {
+        midiPaused = false;
         menu = accepted = active = replay = assisted = modified = false;
         app = nullptr;
         Sdl::interval = 1.0 / 60.0;

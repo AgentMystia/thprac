@@ -507,8 +507,8 @@ bool GameGuiInit(Gui::ingame_input_gen_t input_gen, intptr_t reg1, intptr_t reg2
            
         }
 
-        LauncherSettingGet("pauseBGM_06", g_adv_igi_options.th06_pauseBGM);
 #endif
+        LauncherSettingGet("pauseBGM_06", g_adv_igi_options.th06_pauseBGM);
         g_adv_igi_options.th06_autoname = false;
         g_adv_igi_options.th06_autoname_name[0] = '\0';
         LauncherSettingGet("autoInputName_06", g_adv_igi_options.th06_autoname);

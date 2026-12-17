@@ -1,9 +1,11 @@
 #pragma once
+#include <atomic>
 #include <eagler/thprac/PracticePointer.hpp>
 
 union SDL_Event;
 namespace THPrac::Sdl {
-inline bool enabled = false;
+// Audio callbacks may observe the gate while the UI starts or shuts down.
+inline std::atomic_bool enabled{false};
 inline int locale = -1;
 inline double interval = 1.0 / 60.0;
 void filter_keyboard(bool (&keys)[256]);

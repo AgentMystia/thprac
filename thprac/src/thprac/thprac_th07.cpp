@@ -2714,8 +2714,31 @@ namespace TH07 {
         return true;
     }
 
+    static bool midiPaused;
+
+    static void th07_midi_pause(bool pause)
+    {
+        auto* midi = g_Supervisor.midiOutput;
+        if (!midi || !midi->timerActive || g_Supervisor.cfg.musicMode != MUSIC_MIDI) {
+            midiPaused = false;
+            return;
+        }
+        if (!pause) {
+            if (midiPaused) midi->SetPaused(false);
+            midiPaused = false;
+            return;
+        }
+        if (midiPaused && midi->timerPaused) return;
+        midi->SetPaused(true);
+        midiPaused = true;
+        SilenceMidiChannels([&](u8 status, u8 controller, u8 value) {
+            midi->midiOutDev.SendShortMsg(status, controller, value);
+        });
+    }
+
     void THGuiClose()
     {
+        th07_midi_pause(false);
         Sdl::interval = 1.0 / 60.0;
         g_input_opt.reset();
         if (g_gameGuiContext) ImGui::DestroyContext(g_gameGuiContext);
@@ -2724,6 +2747,8 @@ namespace TH07 {
 
     void THGuiUpdate(uint16_t buttons, uint16_t previous, uint16_t repeat)
     {
+        // Window activation resumes the device independently of the pause menu.
+        if (midiPaused) th07_midi_pause(g_GameManager.isInPauseMenu || g_GameManager.isInRetryMenu);
         pressedKeys = buttons;
         previousKeys = previous;
         repeatedKeys = repeat & TH_BUTTON_DIRECTION;
@@ -2936,7 +2961,12 @@ namespace TH07 {
     bool th07_everlasting_bgm(AudioOpcode opcode, i32 arg1)
     {
         static int current = -1;
-        if (*THOverlay::singleton().mElBgm && thPracParam.mode == 1) {
+        const bool keep = *THOverlay::singleton().mElBgm && !THGuiRep::singleton().mRepStatus &&
+            thPracParam.mode && thPracParam.section && thPracParam.section != TH07_ST6_BOSS10;
+        if (opcode == AUDIO_PAUSE) th07_midi_pause(g_adv_igi_options.th06_pauseBGM && !keep);
+        if (opcode == AUDIO_UNPAUSE || opcode == AUDIO_STOP || opcode == AUDIO_START)
+            th07_midi_pause(false);
+        if (keep) {
             if (opcode >= AUDIO_STOP || (opcode == AUDIO_START && current == arg1)) return true;
         }
         if (opcode == AUDIO_START) current = arg1;
