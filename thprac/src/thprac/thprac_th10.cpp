@@ -1,7 +1,7 @@
 ﻿#include "thprac_games.h"
+#include <cstdio>
 #ifdef THPRAC_PORTABLE
 #include "thprac_version.h"
-#include <cstdio>
 #include <rapidjson/document.h>
 #include <rapidjson/stringbuffer.h>
 #include <rapidjson/writer.h>
@@ -766,6 +766,18 @@ namespace TH10 {
     public:
     };
 
+    // One layout for the original history sprites and the portable renderer.
+    // Two signed 32-bit values, a slash, and the terminator fit in 24 bytes.
+    struct SpellHistoryText {
+        char digits[24]{};
+        float left = 0;
+        SpellHistoryText(int captures, int attempts)
+        {
+            const int length = std::snprintf(digits, sizeof(digits), "%02d/%02d", captures, attempts);
+            if (length > 7) left = 7.f * (length - 8) + 4.f;
+        }
+    };
+
 #ifdef THPRAC_PORTABLE
     float g_bossMoveDownRange = BOSS_MOVE_DOWN_RANGE_INIT;
 #else
@@ -842,13 +854,11 @@ namespace TH10 {
         int capture_tot = *(DWORD*)(144 * *(DWORD*)(pCtx->Edi + 0x3788)
             + *(DWORD*)(0x47783C) + 17276 * (*(DWORD*)(0x474C68) + *(DWORD*)(0x474C6C) + 2 * *(DWORD*)(0x474C68)) + 1576);
 
-        static char chars[21];
-        snprintf(chars, sizeof(chars), "%02d/%02d", capture_cur, capture_tot);
-
+        const SpellHistoryText history(capture_cur, capture_tot);
+        const auto& chars = history.digits;
         float cur_x = 360.0f;
-        int chlen = strlen(chars);
-        if (chlen > 7) {
-            float left = 7.0f * (chlen - 8) + 4.0f;
+        if (history.left > 0) {
+            const float left = history.left;
             cur_x -= left;
             for (int i = 0; i < 8; i++) 
                 *(float*)(pCtx->Edi + 0x778 + 0x3AC * i + 0x334) = 265.0f + 7.0f * i - left; // bonus
@@ -3640,7 +3650,7 @@ void TH10Init()
     }
 
     MOD_HOOK(th10::update_title, MODIFY_CONSTANT, 900, 1)
-    int th10_disable_demo(int) { return 0x7fffffff; }
+    int th10_disable_demo(int limit) { return 0x7fffffff; }
 
     MOD_HOOK(th10::TitleSelection::stage, CANCEL_WITH)
     std::optional<int> th10_prac_menu(th10::TitleSelection& self)
@@ -3922,6 +3932,47 @@ void TH10Init()
         return false;
     }
 
+    MOD_HOOK(th10::SpellCard::update, TAIL)
+    void th10_master_disable_register1(th10::SpellCard& self, th10::SpellEnvironment& env)
+    {
+        if (!g_adv_igi_options.disable_master_autoly || !(self.spell_flags & 1)) return;
+        const auto& record = env.record(self.number, false);
+        const SpellHistoryText text(record.captures, record.attempts);
+        if (text.left > 0) {
+            if (auto* label = env.registry->find(self.title_animations[2]))
+                label->script_position.x = 368.f - text.left;
+        }
+    }
+
+    MOD_HOOK(th10::SpellCard::draw_digits, CANCEL_WITH)
+    std::optional<int> th10_master_disable_on_draw(th10::SpellCard& self, th10::SpellEnvironment& env)
+    {
+        if (!g_adv_igi_options.disable_master_autoly || !(self.spell_flags & 1)) return {};
+        const auto& record = env.record(self.number, false);
+        if (record.captures < 100 && record.attempts < 100) return {};
+        const SpellHistoryText text(record.captures, record.attempts);
+        for (int i = 0; i < 8; ++i) {
+            auto vm = self.bonus_digits[i];
+            if (text.left > 0) vm.script_position.x = 265.f + 7.f * i - text.left;
+            env.draw_animation(vm);
+        }
+
+        // Script 66 already received both visibility interrupts during update.
+        // Copy its current pose for each glyph without ticking the VM again.
+        float x = 360.f - text.left;
+        for (char ch : text.digits) {
+            if (!ch) break;
+            if (ch == '/' || (ch >= '0' && ch <= '9')) {
+                auto vm = self.record_digits[0];
+                vm.script_position.x = x;
+                env.bind_digit(vm, ch == '/' ? 40 : 30 + ch - '0');
+                env.draw_animation(vm);
+            }
+            x += 7.f;
+        }
+        return 1;
+    }
+
     MOD_HOOK(th10::SpellCard::update, GUARD_RECEIVER, &th10::Timer::tick, &th10::SpellCard::elapsed)
     bool th10_spell_timer() { return !Active() || !*THOverlay::singleton().mTimeLock; }
 
@@ -4159,6 +4210,13 @@ void TH10Init()
             SwitchPage(self.title, 0);
             self.title.replay_index += 25;
         }
+    }
+
+    MOD_HOOK(th10::draw_title_replays, MODIFY_ARG, &th10::ResultsDrawEnvironment::print, 1, 0, 3)
+    const char* th10_rep_ui6(const th10::TitleMenu& t, const char* format)
+    {
+        return g_rep_page && t.replay_page
+            ? "User  -------- --/--/-- --:-- ------- ------- --- ---%%" : format;
     }
 
     MOD_HOOK(th10::draw_replay_description, CANCEL_IF)

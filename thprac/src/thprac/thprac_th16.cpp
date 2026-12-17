@@ -3121,7 +3121,7 @@ void TH16Init()
     }
 
     MOD_HOOK(th16::TitleScene::tick_idle_demo, MODIFY_CONSTANT, 1800, 1)
-    int th16_disable_demo(int) { return 0x7fffffff; }
+    int th16_disable_demo(int limit) { return 0x7fffffff; }
 
     MOD_HOOK(th16::TitleScene::update_stage, CASE, 0)
     void th16_prac_menu_1(th16::GameGlobals& g)

@@ -2836,7 +2836,7 @@ void TH12Init()
 
 #ifdef TH12_SDL_HOST
     MOD_HOOK(th12host::TitleScenes::tick, MODIFY_CONSTANT, 1800, 1)
-    int th12_disable_demo(int) { return 0x7fffffff; }
+    int th12_disable_demo(int limit) { return 0x7fffffff; }
 #endif
 
     // th12_patch_main writes these fields before the first ECL instruction.

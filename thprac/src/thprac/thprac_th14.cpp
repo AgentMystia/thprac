@@ -4216,7 +4216,7 @@ void TH14Init()
 
     // Both demo entry and the complementary title input check use this limit.
     MOD_HOOK(th11::GameSession::update_impl, MODIFY_CONSTANT, 1800, 2)
-    int th14_disable_demo(int) { return 0x7fffffff; }
+    int th14_disable_demo(int limit) { return 0x7fffffff; }
 
     MOD_HOOK(th11::GameSession::update_impl, HEAD)
     void th14_player_state(th11::GameSession& self, const th11::GameSessionInput& input)

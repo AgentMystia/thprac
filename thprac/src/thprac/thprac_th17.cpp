@@ -3212,7 +3212,7 @@ void TH17Init()
     }
 
     MOD_HOOK(th17::TitleFrame::demo, MODIFY_CONSTANT, 1800, 1)
-    int th17_disable_demo(int) { return 0x7fffffff; }
+    int th17_disable_demo(int limit) { return 0x7fffffff; }
 
     MOD_HOOK(th17::TitleStageMenu::update, CASE, 0)
     void th17_prac_menu_1(th17::GameSelection& selection)

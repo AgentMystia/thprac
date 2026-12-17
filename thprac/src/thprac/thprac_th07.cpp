@@ -2748,7 +2748,7 @@ namespace TH07 {
     }
 
     MOD_HOOK(MainMenu::OnUpdatePreInput, MODIFY_CONSTANT, 900, 1)
-    int th07_disable_demo(int) { return 0x7fffffff; }
+    int th07_disable_demo(int limit) { return 0x7fffffff; }
 
     MOD_HOOK(MainMenu::OnUpdateSelectPracticeStage, CANCEL_WITH)
     std::optional<u32> th07_prac_menu(MainMenu& self)
