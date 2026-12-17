@@ -2808,6 +2808,9 @@ void TH11Init()
         g_lock_timer_flag = false;
     }
 
+    MOD_HOOK(th11::GameSession::update, MODIFY_CONSTANT, 1800, 1)
+    int th11_disable_demo(int) { return 0x7fffffff; }
+
     MOD_HOOK(th11::GameSession::update, HEAD)
     void th11_player_state(th11::GameSession& self, const th11::GameSessionInput& input)
     {

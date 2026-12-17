@@ -3618,6 +3618,9 @@ namespace TH08 {
         t.menus.ChangeCurrentScreen(th08::TitleCurrentScreen_CharacterSelectPractice);
     }
 
+    MOD_HOOK(th08::TitleMenus::OnUpdateStartMenu, MODIFY_CONSTANT, 1500, 1)
+    int th08_disable_demo(int limit) { return online() ? limit : 0x7fffffff; }
+
     MOD_HOOK(th08::TitleMenus::update, CANCEL_WITH)
     std::optional<th08::JobResult> choose(th08::TitleMenus& self)
     {

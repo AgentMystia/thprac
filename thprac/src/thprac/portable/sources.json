@@ -49,6 +49,7 @@
     "th17": {
       "font": "installedWithFallback",
       "game": {
+        "web/cpp/game/TitleFrame": "web/cpp/game/TitleFrame",
         "web/cpp/game/TitleAnimalMenu": "web/cpp/game/TitleAnimalMenu",
         "web/cpp/game/TitleSpellPractice": "web/cpp/game/TitleSpellPractice",
         "web/cpp/game/Replay": "web/cpp/game/Replay",
@@ -172,6 +173,7 @@
         "desktop"
       ],
       "game": {
+        "web/cpp/game/TitleLoop": "web/cpp/game/TitleLoop",
         "web/cpp/game/TitleSelection": "web/cpp/game/TitleSelection",
         "web/cpp/game/TitleDraw": "web/cpp/game/TitleDraw",
         "web/cpp/game/ResourceFiles": "web/cpp/game/ResourceFiles",
@@ -219,7 +221,9 @@
       },
       "host": {},
       "web": {},
-      "native": {},
+      "native": {
+        "portable/sdl/TitleScenes": "portable/sdl/TitleScenes"
+      },
       "includes": [
         "src",
         "src/game",
@@ -297,6 +301,7 @@
     },
     "th08": {
       "game": {
+        "web/cpp/game/TitleMenus": "web/cpp/game/TitleMenus",
         "web/cpp/game/TitleSupport": "web/cpp/game/TitleMenus",
         "web/cpp/game/TitleView": "web/cpp/game/TitleView",
         "web/cpp/game/GameApplication": "web/cpp/game/GameApplication",

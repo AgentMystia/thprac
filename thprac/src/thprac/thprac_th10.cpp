@@ -3639,6 +3639,9 @@ void TH10Init()
         if (g_gameGuiContext) THGuiRep::singleton().State(1);
     }
 
+    MOD_HOOK(th10::update_title, MODIFY_CONSTANT, 900, 1)
+    int th10_disable_demo(int) { return 0x7fffffff; }
+
     MOD_HOOK(th10::TitleSelection::stage, CANCEL_WITH)
     std::optional<int> th10_prac_menu(th10::TitleSelection& self)
     {
