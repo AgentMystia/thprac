@@ -2,28 +2,39 @@ import {spawn} from 'node:child_process';
 import {readFileSync, mkdirSync} from 'node:fs';
 import {basename, dirname, resolve} from 'node:path';
 
-export function practiceSources({workspace, game, common = resolve(workspace, '../../common')}, {hooks, headerInputs}) {
+export function practiceSources({
+  workspace, game, common = resolve(workspace, '../../common'), manifestPath,
+  gate = '::THPrac::Sdl::enabled', hostHeader,
+}, {hooks, headerInputs}) {
   const imgui = resolve(common, 'third_party/imgui');
   const purple = resolve(common, 'third_party/thprac/thprac/src/thprac');
   const plan = resolve(purple, 'portable/sources.json');
   const manifest = JSON.parse(readFileSync(plan, 'utf8'));
-  const recipe = manifest.games[game];
+  const recipe = manifestPath ? JSON.parse(readFileSync(manifestPath, 'utf8')) : manifest.games[game];
   if (!recipe) throw Error('Missing practice source manifest for ' + game);
-  const plugin = resolve(purple, 'thprac_' + game + '.cpp');
+  const plugins = (recipe.plugins ?? ['thprac_' + game]).map(unit => resolve(purple, unit + '.cpp'));
+  const [plugin, ...extensions] = plugins;
   const units = new Map();
-  for (const [file, header] of Object.entries({...recipe.game, ...recipe.host, ...recipe.web})) {
-    units.set(resolve(workspace, file + '.cpp'), resolve(workspace, header + '.hpp'));
+  for (const group of [recipe.game, recipe.host, recipe.web]) {
+    for (const [file, header] of Object.entries(group ?? {})) {
+      const source = resolve(workspace, file + '.cpp');
+      if (units.has(source)) throw Error('Duplicate hook translation unit ' + source);
+      const alias = recipe.headers?.[header];
+      units.set(source, alias ? resolve(dirname(manifestPath ?? plan), alias) : resolve(workspace, header + '.hpp'));
+    }
   }
   const selected = name => !recipe.drawData || (name !== 'portable/sdl' &&
     name !== 'backends/imgui_impl_opengl3' && (recipe.textures || name !== 'thprac_games_SSS'));
-  const sources = [plugin, ...manifest.sources.filter(selected).map(name => resolve(purple, name + '.cpp')),
+  const sources = [...plugins, ...(recipe.sources ?? manifest.sources).filter(selected).map(name => resolve(purple, name + '.cpp')),
     ...manifest.imgui.filter(selected).map(name => resolve(imgui, name + '.cpp'))];
   const libraries = [imgui, purple, resolve(purple, '../3rdParties/rapidjson/include'),
     resolve(purple, '../3rdParties/rapidcsv')];
-  const includes = [hooks, ...libraries, ...(recipe.includes ?? ['web/cpp/game', 'web/cpp/sdl', 'portable/sdl', 'desktop'])
-    .map(name => resolve(workspace, name))];
+  const local = (recipe.includes ?? ['web/cpp/game', 'web/cpp/sdl', 'portable/sdl', 'desktop'])
+    .map(name => resolve(workspace, name));
+  const includes = manifestPath ? [...local, hooks, ...libraries] : [hooks, ...libraries, ...local];
+  const host = hostHeader ?? resolve(purple, 'portable/sdl.hpp');
   const bindingHeaders = (recipe.bindingHeaders ?? []).map(path => resolve(workspace, path));
-  const headers = [plan, import.meta.filename, ...bindingHeaders, resolve(imgui, 'imgui_user.inl'),
+  const headers = [plan, ...(manifestPath ? [manifestPath, host] : []), import.meta.filename, ...bindingHeaders, resolve(imgui, 'imgui_user.inl'),
     ...headerInputs(...libraries), ...['CMakeLists.txt', 'bind.py', 'hooks.hpp', 'main.cpp', 'rewrite.hpp']
       .map(name => resolve(hooks, name))];
   const flags = [...(recipe.font ? ['-DTHPRAC_INSTALLED_FONT=1'] : []),
@@ -58,15 +69,18 @@ export function practiceSources({workspace, game, common = resolve(workspace, '.
     });
     await run([...flags.filter(flag => flag.startsWith('--use-port=') || flag === '-sUSE_FREETYPE=1'),
       '-x', 'c++', '-fsyntax-only', '-']);
-    await weave(plugin, index, hosts.flatMap(source => ['--host', source]));
+    await weave(plugin, index, [...extensions.flatMap(file => ['--plugin', file]),
+      ...hosts.flatMap(source => ['--host', source])]);
     const jobs = Math.max(1, Math.min(4, Number(env.TH_BUILD_JOBS) || 4));
     for (let i = 0; i < hosts.length; i += jobs) {
       await Promise.all(hosts.slice(i, i + jobs).map(file => weave(file, replacements.get(file),
-        ['--header', resolve(purple, 'portable/sdl.hpp'), '--header', units.get(file),
+        ['--header', host, '--header', units.get(file),
           ...bindingHeaders.flatMap(path => ['--header', path]), '--header', index,
-          '--gate', '::THPrac::Sdl::enabled'])));
+          '--gate', gate])));
     }
     return replacements;
   }
-  return {sources, headers, flags, plugin, bind};
+  const privateFlags = file => file === plugin || (units.has(file) && recipe.private?.includes(basename(file, '.cpp')))
+    ? ['-fno-access-control'] : [];
+  return {sources, headers, flags, plugin, bind, privateFlags};
 }

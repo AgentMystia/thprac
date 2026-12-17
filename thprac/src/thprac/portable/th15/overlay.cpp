@@ -1,3 +1,4 @@
+#include <SDL3/SDL_events.h>
 #include "portable/th15/direct_hooks.hpp"
 #include "portable/sdl.hpp"
 #include "RuntimePaths.hpp"
@@ -26,13 +27,18 @@ void filter_keyboard(bool (&keys)[256])
 }
 void pointer_event(const SDL_Event& event)
 {
+#if defined(EAGLER_NATIVE_TOUCH) || defined(__EMSCRIPTEN__)
+    Sdl::pointer_event(event, Sdl::FingerSource::Gestures);
+#else
     Sdl::pointer_event(event);
+#endif
 }
 
 MOD_HOOK(th15::desktop::shutdown, HEAD)
 void close_overlay()
 {
     Sdl::close_overlay();
+    Sdl::enabled = false;
 }
 }
 }

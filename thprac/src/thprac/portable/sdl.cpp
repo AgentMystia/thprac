@@ -166,7 +166,7 @@ bool captures_keyboard() {
     return g_gameGuiContext && g_gameGuiContext->IO.WantTextInput;
 }
 
-void pointer_event(const SDL_Event& event) {
+void pointer_event(const SDL_Event& event, FingerSource source) {
     if (!g_gameGuiContext || !eagler::input::IsGameWindowEvent(event)) return;
     auto& p=pointer;
     switch (event.type) {
@@ -182,6 +182,7 @@ void pointer_event(const SDL_Event& event) {
     case SDL_EVENT_FINGER_MOTION:
     case SDL_EVENT_FINGER_UP:
     case SDL_EVENT_FINGER_CANCELED: {
+        if (source == FingerSource::Gestures) return;
         const auto& t=event.tfinger;
         if (t.touchID==SDL_MOUSE_TOUCHID) return;
         if (event.type==SDL_EVENT_FINGER_CANCELED) {

@@ -1,4 +1,6 @@
 {
+  "includes": ["mods", "web/cpp", "web/cpp/game", "web/cpp/sdl", "portable/sdl", "desktop"],
+  "headers": {"direct_hooks": "direct_hooks.hpp"},
   "plugins": [
     "thprac_th15",
     "portable/th15/overlay",

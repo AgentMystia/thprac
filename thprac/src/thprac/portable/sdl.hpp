@@ -9,7 +9,9 @@ inline double interval = 1.0 / 60.0;
 void filter_keyboard(bool (&keys)[256]);
 void filter_scancodes(unsigned char (&keys)[256]);
 void pointer_wheel(float amount);
-void pointer_event(const SDL_Event& event);
+// A host that calls route_touch already assigns each contact to the game or the UI.
+enum class FingerSource { Sdl, Gestures };
+void pointer_event(const SDL_Event& event, FingerSource source = FingerSource::Sdl);
 void reset_input();
 void pointer_position(int type, float x, float y);
 bool captures_pointer();

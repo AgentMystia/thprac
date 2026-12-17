@@ -818,17 +818,24 @@ void GameGuiEnd(bool draw_cursor)
 
 void GameGuiRender(game_gui_impl impl)
 {
-    if (GameGuiProgress != 2)
-        return;
+#if defined(THPRAC_PORTABLE) && !defined(THPRAC_DRAW_DATA)
+    // Interpolation can present the same completed frame without polling input again.
+    if (GameGuiProgress != 2 && (GameGuiProgress != 0 || !ImGui::GetDrawData())) return;
+#else
+    if (GameGuiProgress != 2) return;
+#endif
 #ifdef THPRAC_DRAW_DATA
     ::ImGui::Render();
 #elif defined(THPRAC_PORTABLE)
     auto& io = ::ImGui::GetIO();
     const auto view = eagler::presentation::SdlGameViewport(SDL_GL_GetCurrentWindow());
+    if (view.width <= 0 || view.height <= 0 || io.DisplaySize.x <= 0 || io.DisplaySize.y <= 0) return;
     io.DisplayFramebufferScale = { view.width / io.DisplaySize.x, view.height / io.DisplaySize.y };
-    ::ImGui::Render();
+    if (GameGuiProgress == 2) ::ImGui::Render();
     // GL draws into the whole window. Offset the vertex projection and the clip rectangles together.
     auto* data = ::ImGui::GetDrawData();
+    if (!data) return;
+    data->FramebufferScale = io.DisplayFramebufferScale;
     const auto pos = data->DisplayPos, size = data->DisplaySize, scale = data->FramebufferScale;
     data->DisplayPos = { -view.x / scale.x, -view.y / scale.y };
     data->DisplaySize = { view.drawableWidth / scale.x, view.drawableHeight / scale.y };
@@ -1664,7 +1671,6 @@ bool ReplaySaveParam(const wchar_t* rep_path, const std::string& param)
 #ifdef THPRAC_PORTABLE
 bool ReplayLoadParam(std::span<const uint8_t> file, std::string& param)
 {
-    param.clear();
     if (file.size() < 16) return false;
     if (auto format = LegacyFormat(file); format.header) {
         const auto end = file.size();
@@ -1749,7 +1755,12 @@ bool ReplayLoadParam(const wchar_t* rep_path, std::string& param)
 #ifdef THPRAC_PORTABLE
                         const auto* buf = reinterpret_cast<const char*>(file.data() + pos + 12);
                         const auto size = strnlen(buf, userLength - 12);
-                        if (!size) break;
+                        // Upstream aligns each USER chunk, not the beginning of the chain.
+                        // The terminating NUL and at most three padding bytes are mandatory.
+                        const auto padding = userLength - 12 - size;
+                        if (!size || (userLength & 3) || !padding || padding > 4 ||
+                            !std::all_of(buf + size, buf + userLength - 12, [](char c) { return c == 0; }))
+                            return false;
                         param.assign(buf, size);
                         return true;
 #else
