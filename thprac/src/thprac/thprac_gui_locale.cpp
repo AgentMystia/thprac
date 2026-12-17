@@ -14,6 +14,13 @@
 #include <windows.h>
 #else
 #include <SDL3/SDL_locale.h>
+#ifdef THPRAC_INSTALLED_FONT
+#include <SDL3/SDL_filesystem.h>
+#include <string>
+#ifdef THPRAC_FONT_FALLBACK
+#include <filesystem>
+#endif
+#endif
 #include <SDL3/SDL_iostream.h>
 #include <SDL3/SDL_stdinc.h>
 #include <limits>
@@ -545,7 +552,30 @@ static const ImWchar __thprac_loc_range_ChineseFull[] = {
 #ifdef THPRAC_MEMORY_FONT
     const void* LocaleFontBytes(size_t* size);
 #else
+#ifdef THPRAC_INSTALLED_FONT
+#ifdef THPRAC_FONT_FALLBACK
+    const char* LocaleFontFallback();
+#endif
+    static const char* LocaleFontPath()
+    {
+#ifdef __EMSCRIPTEN__
+        return "/unifont.otf";
+#else
+        static const auto installed = [] {
+            const char* base = SDL_GetBasePath();
+            return std::string(base ? base : "") + "unifont.otf";
+        }();
+#ifdef THPRAC_FONT_FALLBACK
+        std::error_code error;
+        if (!std::filesystem::is_regular_file(std::filesystem::u8path(installed), error))
+            return LocaleFontFallback();
+#endif
+        return installed.c_str();
+#endif
+    }
+#else
     const char* LocaleFontPath();
+#endif
 #endif
 #endif
     bool LocaleCreateFont(float font_size)

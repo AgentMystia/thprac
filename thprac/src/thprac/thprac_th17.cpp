@@ -35,18 +35,11 @@ std::wstring LauncherGetDataDir()
 }
 #else
 std::string LauncherGetDataDir() { return th17::sdl::paths::save() + "/"; }
+#ifndef __EMSCRIPTEN__
 namespace Gui {
-const char* LocaleFontPath()
-{
-#ifdef __EMSCRIPTEN__
-    return "/unifont.otf";
-#else
-    static const std::string installed = std::string(SDL_GetBasePath()) + "unifont.otf";
-    return std::filesystem::is_regular_file(std::filesystem::u8path(installed))
-        ? installed.c_str() : th17::sdl::paths::unifont.c_str();
+const char* LocaleFontFallback() { return th17::sdl::paths::unifont.c_str(); }
+}
 #endif
-}
-}
 #endif
 #endif
 namespace TH17 {

@@ -2218,25 +2218,6 @@ namespace TH06 {
         }
 #endif
     }
-#ifdef THPRAC_PORTABLE
-    // Purple's Windows default_random_engine is MSVC mt19937. Preserve MSVC STL's
-    // uniform_int_distribution(0,640), whose range reduction differs from libc++.
-    // Reduction follows MSVC _Rng_from_urng_v2 (Apache-2.0 WITH LLVM-exception).
-    inline int PurpleDollsRandomInsert(std::uint16_t seed) {
-        std::mt19937 engine(seed);
-        constexpr std::uint32_t range=641;
-        std::uint64_t product=std::uint64_t(std::uint32_t(engine()))*range;
-        std::uint32_t remainder=std::uint32_t(product);
-        if(remainder<range) {
-            constexpr std::uint32_t threshold=(std::uint32_t(0)-range)%range;
-            while(remainder<threshold) {
-                product=std::uint64_t(std::uint32_t(engine()))*range;
-                remainder=std::uint32_t(product);
-            }
-        }
-        return int(product>>32);
-    }
-#endif
     THPRAC_NOINLINE void THPatch(ECLHelper& ecl, th_sections_t section)
     {
         int shot;
@@ -2660,7 +2641,18 @@ namespace TH06 {
                 break;
             case 3:
 #ifdef THPRAC_PORTABLE
-                *pBulletInsertCount = PurpleDollsRandomInsert(g_Rng.seed);
+            {
+                // Match the Windows mt19937 and MSVC STL _Rng_from_urng_v2
+                // reduction without advancing the game's own RNG.
+                std::mt19937 engine(g_Rng.seed);
+                constexpr uint64_t span = 641;
+                constexpr uint64_t reject = (uint64_t{1} << 32) % span;
+                uint64_t scaled;
+                do {
+                    scaled = engine() * span;
+                } while (uint32_t(scaled) < reject);
+                *pBulletInsertCount = int(scaled >> 32);
+            }
 #else
                 *pBulletInsertCount = rand_value(rand_engine);
 #endif
@@ -3304,30 +3296,8 @@ namespace TH06 {
     }
 
     bool RedrawWholeFrame() { return g_adv_igi_options.th06_bg_fix; }
+#endif
 
-    static void RenderRepMarker(ImDrawList* p)
-    {
-        if (g_adv_igi_options.th06_showRepMarker) {
-            bool is_rep = g_GameManager.isInReplay;
-            auto gameState = g_Supervisor.curState;
-            if (is_rep && gameState == 2) {
-                auto f = ImGui::GetFont();
-                auto sz = f->CalcTextSizeA(20, 100, 100, "ＲＥＰ");
-                ImVec2 p1 = { 416.0f, 464.0f };
-                p->AddRectFilled({ p1.x - sz.x, p1.y - sz.y }, p1, 0x77000000);
-                p->AddText(f, 20, { p1.x - sz.x, p1.y - sz.y }, 0xFFFFFFFF, "ＲＥＰ");
-            }
-        }
-    }
-    static void RenderLockTimer(ImDrawList* p)
-    {
-        if (g_adv_igi_options.enable_lock_timer_autoly && *THOverlay::singleton().mTimeLock) {
-            std::string time_text = std::format("{:.2f}", (float)g_lock_timer / 60.0f);
-            auto sz = ImGui::CalcTextSize(time_text.c_str());
-            p->AddRectFilled({ 32.0f, 0.0f }, { 110.0f, sz.y }, 0xFFFFFFFF);
-            p->AddText({ 110.0f - sz.x, 0.0f }, 0xFF000000, time_text.c_str());
-        }
-    }
     static float MInterpolation(float t, float a, float b)
     {
         if (t < 0.0f) {
@@ -3342,22 +3312,54 @@ namespace TH06 {
         }
         return b;
     }
-    inline void RenderPlHitbox(ImDrawList* p,bool enabled,ImTextureID texture,ImVec2 size,float frameAdvance)
+
+    static void RenderRepMarker(ImDrawList* p)
+    {
+        if (g_adv_igi_options.th06_showRepMarker) {
+#ifdef THPRAC_PORTABLE
+            bool is_rep = g_GameManager.isInReplay;
+            auto gameState = g_Supervisor.curState;
+#else
+            DWORD is_rep = *(DWORD*)(0x69BCBC);
+            DWORD gameState = *(DWORD*)(0x6C6EA4);
+#endif
+            if (is_rep && gameState == 2) {
+                auto f = ImGui::GetFont();
+                auto sz = f->CalcTextSizeA(20, 100, 100, "ＲＥＰ");
+                ImVec2 p1 = { 416.0f, 464.0f };
+                p->AddRectFilled({ p1.x - sz.x, p1.y - sz.y }, p1, 0x77000000);
+                p->AddText(f, 20, { p1.x - sz.x, p1.y - sz.y }, 0xFFFFFFFF, "ＲＥＰ");
+            }
+        }
+    }
+
+    static void RenderPlHitbox(ImDrawList* p)
     {
         { // player hitbox
             static float t = 0.0f;
             static bool is_shift_pressed = false;
-            if (enabled && texture != NULL) {
+            if (g_adv_igi_options.th06_show_hitbox && g_hitbox_textureID != NULL) {
+#ifdef THPRAC_PORTABLE
                 bool is_time_stopped = g_GameManager.isTimeStopped;
                 int gameState=g_Supervisor.curState;
                 bool pauseMenuState=g_GameManager.isInGameMenu;
                 u16 keyState=g_CurFrameInput;
+#else
+                bool is_time_stopped = *(BYTE*)(0x69BCCC);
+                DWORD gameState = *(DWORD*)(0x6C6EA4);
+                BYTE pauseMenuState = *(BYTE*)(0x69D4BF);
+                WORD keyState = *(WORD*)(0x69D904);
+#endif
                 if (!is_time_stopped)
                     is_shift_pressed = keyState & 0x4;
+#ifdef THPRAC_PORTABLE
                 if (gameState == SUPERVISOR_STATE_GAMEMANAGER && is_shift_pressed) {
+#else
+                if (gameState == 2 && is_shift_pressed) {
+#endif
                     if (pauseMenuState == 0) {
                         if (!is_time_stopped)
-                            t += frameAdvance;
+                            t += 1.0f;
                         float scale = MInterpolation(t / 18.0f, 1.5f, 1.0f),
                               scale2 = MInterpolation(t / 12.0f, 0.3f, 1.0f),
                               angle = 3.14159f,
@@ -3373,12 +3375,16 @@ namespace TH06 {
                         scale *= 0.75f;
                         scale2 *= 0.75f; // 32->24
                         p->PushClipRect({ 32.0f, 16.0f }, { 416.0f, 464.0f });
+#ifdef THPRAC_PORTABLE
                         ImVec2 p1 = { g_Player.positionCenter.x + 32.0f, g_Player.positionCenter.y + 16.0f };
+#else
+                        ImVec2 p1 = { *(float*)(0x6CAA68) + 32.0f, *(float*)(0x6CAA6C) + 16.0f };
+#endif
                         float c, s;
-                        c = cosf(angle) * scale * size.x, s = sinf(angle) * scale * size.y;
-                        p->AddImageQuad(texture, { p1.x + c, p1.y + s }, { p1.x - s, p1.y + c }, { p1.x - c, p1.y - s }, { p1.x + s, p1.y - c }, { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 }, ImGui::ColorConvertFloat4ToU32({ 1, 1, 1, alpha }));
-                        c = cosf(angle2) * scale2 * size.x, s = sinf(angle2) * scale2 * size.y;
-                        p->AddImageQuad(texture, { p1.x + c, p1.y + s }, { p1.x - s, p1.y + c }, { p1.x - c, p1.y - s }, { p1.x + s, p1.y - c });
+                        c = cosf(angle) * scale * g_hitbox_sz.x, s = sinf(angle) * scale * g_hitbox_sz.y;
+                        p->AddImageQuad(g_hitbox_textureID, { p1.x + c, p1.y + s }, { p1.x - s, p1.y + c }, { p1.x - c, p1.y - s }, { p1.x + s, p1.y - c }, { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 }, ImGui::ColorConvertFloat4ToU32({ 1, 1, 1, alpha }));
+                        c = cosf(angle2) * scale2 * g_hitbox_sz.x, s = sinf(angle2) * scale2 * g_hitbox_sz.y;
+                        p->AddImageQuad(g_hitbox_textureID, { p1.x + c, p1.y + s }, { p1.x - s, p1.y + c }, { p1.x - c, p1.y - s }, { p1.x + s, p1.y - c });
                         p->PopClipRect();
                     }
                 } else {
@@ -3388,28 +3394,50 @@ namespace TH06 {
         }
     }
 
-    inline void RenderBtHitbox(ImDrawList* p, bool enabled)
+    static void RenderBtHitbox(ImDrawList* p)
     {
         // show bullet hitbox
-        if (enabled) {
+        if (g_show_bullet_hitbox) {
+#ifdef THPRAC_PORTABLE
             const bool is_practice = g_GameManager.isInPracticeMode;
             const int gameState = g_Supervisor.curState;
             const bool is_rep = g_GameManager.isInReplay;
-            if (((is_practice) || (is_rep) || (thPracParam.mode == 1)) && gameState == SUPERVISOR_STATE_GAMEMANAGER) {
+            if (((is_practice) || (is_rep) || (thPracParam.mode)) && gameState == SUPERVISOR_STATE_GAMEMANAGER) {
+#else
+            DWORD is_practice = *(DWORD*)(0x69d4c3);
+            DWORD gameState = *(DWORD*)(0x6C6EA4);
+            DWORD is_rep = *(DWORD*)(0x69BCBC);
+            if (((is_practice) || (is_rep) || (thPracParam.mode)) && gameState == 2) {
+#endif
                 p->PushClipRect({ 32.0f, 16.0f }, { 416.0f, 464.0f });
                 ImVec2 stage_pos = { 32.0f, 16.0f };
+#ifdef THPRAC_PORTABLE
                 ImVec2 plpos1{g_Player.hitboxTopLeft.x,g_Player.hitboxTopLeft.y};
                 ImVec2 plpos2{g_Player.hitboxBottomRight.x,g_Player.hitboxBottomRight.y};
+#else
+                ImVec2 plpos1 = *(ImVec2*)(0x6CAA80);
+                ImVec2 plpos2 = *(ImVec2*)(0x6CAA8C);
+#endif
                 float plhit = plpos2.x - plpos1.x;
 
                 // bullet hitbox
                 for (int i = 0; i < 640; i++) {
+#ifdef THPRAC_PORTABLE
                     const auto& bullet = g_BulletManager.bullets[i];
                     if ((bullet.state != 1) || (bullet.state == 0)) {
+#else
+                    DWORD pbt = 0x005AB5F8 + i * 0x5C4;
+                    if ((*(WORD*)(pbt + 0x5BE) != 1) || (*(WORD*)(pbt + 0x5BE) == 0)) {
+#endif
                         continue;
                     }
+#ifdef THPRAC_PORTABLE
                     ImVec2 pos{bullet.pos.x,bullet.pos.y};
                     ImVec2 hit{bullet.sprites.grazeSize.x,bullet.sprites.grazeSize.y};
+#else
+                    ImVec2 pos = *(ImVec2*)(pbt + 0x560);
+                    ImVec2 hit = *(ImVec2*)(pbt + 0x550);
+#endif
 
                     ImVec2 p1 = { pos.x - hit.x * 0.5f - plhit * 0.5f + stage_pos.x, pos.y - hit.y * 0.5f - plhit * 0.5f + stage_pos.y };
                     ImVec2 p2 = { pos.x + hit.x * 0.5f + plhit * 0.5f + stage_pos.x, pos.y + hit.y * 0.5f + plhit * 0.5f + stage_pos.y };
@@ -3419,23 +3447,51 @@ namespace TH06 {
 
                 // laser hitbox
                 for (int i = 0; i < 64; i++) {
+#ifdef THPRAC_PORTABLE
                     const auto& laser = g_BulletManager.lasers[i];
                     const bool is_used = laser.inUse;
+#else
+                    DWORD pls = 0x00691FF8 + 0x270 * i;
+                    DWORD is_used = *(DWORD*)(pls + 0x258);
+#endif
                     if (is_used) {
+#ifdef THPRAC_PORTABLE
                         ImVec2 pos{laser.pos.x,laser.pos.y};
                         float angle = laser.angle;
                         float quat_width = laser.width * 0.5f * 0.5f;
+#else
+                        ImVec2 pos = *(ImVec2*)(pls + 0x220);
+                        float angle = *(float*)(pls + 0x22C);
+                        float quat_width = *(float*)(pls + 0x23C) * 0.5f * 0.5f;
+#endif
                         float half_width_pl = plhit * 0.5f;
+#ifdef THPRAC_PORTABLE
                         float start_ofs = laser.startOffset;
                         float end_ofs = laser.endOffset;
                         int state = laser.state;
+#else
+                        float start_ofs = *(float*)(pls + 0x230);
+                        float end_ofs = *(float*)(pls + 0x234);
+                        int state = *(DWORD*)(pls + 0x26C);
+#endif
 
+#ifdef THPRAC_PORTABLE
                         int start_time_graze = laser.hitboxStartTime;
                         int end_time_graze = laser.hitboxEndDelay;
                         int time_cur_state = laser.timer.current;
                         float sub_frame = laser.timer.subFrame;
+#else
+                        int start_time_graze = *(DWORD*)(pls + 0x248);
+                        int end_time_graze = *(DWORD*)(pls + 0x254);
+                        int time_cur_state = *(DWORD*)(pls + 0x264);
+                        float sub_frame = *(float*)(pls + 0x260);
+#endif
                         if (state == 0) {
+#ifdef THPRAC_PORTABLE
                             int state_change_time_hit = laser.startTime;
+#else
+                            int state_change_time_hit = *(DWORD*)(pls + 0x244);
+#endif
                             float l2 = 0.0f;
                             if (time_cur_state <= state_change_time_hit - std::max(30, state_change_time_hit)) {
                                 l2 = 1.2f * 0.5f;
@@ -3447,7 +3503,11 @@ namespace TH06 {
                             end_ofs = mid + l2;
                         }
                         if (state == 2) {
+#ifdef THPRAC_PORTABLE
                             int state_change_time_disappear = laser.despawnDuration;
+#else
+                            int state_change_time_disappear = *(DWORD*)(pls + 0x250);
+#endif
                             float l2 = 0.0f;
                             if (state_change_time_disappear > 0) {
                                 l2 = quat_width - quat_width * ((float)time_cur_state + sub_frame) / (float)state_change_time_disappear;
@@ -3481,11 +3541,19 @@ namespace TH06 {
 
                 // enemy hitbox
                 for (int i = 0; i < 0x100; i++) {
+#ifdef THPRAC_PORTABLE
                     const auto& enemy = g_EnemyManager.enemies[i];
                     if (enemy.flags.isSlotOccupied) {
                         if (enemy.flags.hasBeenInBounds && enemy.flags.isCollidable && enemy.flags.isInteractable) {
                             ImVec2 pos{enemy.position.x,enemy.position.y};
                             ImVec2 hit{enemy.hitboxDimensions.x,enemy.hitboxDimensions.y};
+#else
+                    DWORD penm = 0x4B79C8 + 0xED0 + i * 0xEC8;
+                    if (*(char*)(0xE50 + penm) < 0) {
+                        if ((*(BYTE*)(penm + 0xE51) & 4) != 0 && (*(BYTE*)(penm + 0xE51) & 2) != 0 && (*(BYTE*)(penm + 0xE51) & 1) != 0) {
+                            ImVec2 pos = *(ImVec2*)(penm + 0xC6C);
+                            ImVec2 hit = *(ImVec2*)(penm + 0xC78);
+#endif
                             hit.x *= 0.666666f;
                             hit.y *= 0.666666f;
                             ImVec2 p1 = { pos.x - hit.x * 0.5f - plhit * 0.5f + stage_pos.x, pos.y - hit.y * 0.5f - plhit * 0.5f + stage_pos.y };
@@ -3500,43 +3568,124 @@ namespace TH06 {
         }
     }
 
-template<class Bullets, class Random>
-float WallAngle(int section, float bossx, float bossy, float plx, float ply,
-                float lastx, float lasty, const Bullets& bullets, Random random) {
-    const float angle_pl=std::atan2(ply-bossy,plx-bossx);
-    const float decision=random();
-    auto eligible=[](const auto& b) {
-        return b.state && b.state!=5 && b.sprites.spriteBullet.sprite &&
-            b.sprites.spriteBullet.sprite->heightPx<30.0f && b.speed==0.0f;
-    };
-    if(section == TH06_ST6_BOSS6) {
-        if(decision<0.4f) {
-            float nearest=99999.0f;
-            for(const auto& b:bullets) if(eligible(b))
-                nearest=std::min(nearest,std::hypot(b.pos.x-bossx,b.pos.y-bossy));
-            if(decision<0.2f)
-                return angle_pl-nearest*3.14159f/256.0f-0.5235988f+random()*0.5235988f;
-            return angle_pl-nearest*3.14159f/256.0f-1.570796f+random()*1.745329f;
+    static void RenderLockTimer(ImDrawList* p)
+    {
+        if (g_adv_igi_options.enable_lock_timer_autoly && *THOverlay::singleton().mTimeLock) {
+            std::string time_text = std::format("{:.2f}", (float)g_lock_timer / 60.0f);
+            auto sz = ImGui::CalcTextSize(time_text.c_str());
+            p->AddRectFilled({ 32.0f, 0.0f }, { 110.0f, sz.y }, 0xFFFFFFFF);
+            p->AddText({ 110.0f - sz.x, 0.0f }, 0xFF000000, time_text.c_str());
         }
-        if(decision<0.9f)
-            return 3.14159f-std::hypot(ply-bossy,plx-bossx)*3.14159f/256.0f-0.2617f+random()*0.5235988f;
-        return random()*6.28318f-3.1415926f;
     }
-    if(decision<0.8f) {
-        float nearest=99999.0f,x=0,y=0;
-        for(const auto& b:bullets) if(eligible(b)) {
-            const float distance=std::hypot(b.pos.x-lastx,b.pos.y-lasty);
-            if(nearest>distance) {nearest=distance;x=b.pos.x;y=b.pos.y;}
+
+    // 40907F records the previous boss position for the second wall pattern.
+#ifdef THPRAC_PORTABLE
+    MOD_HOOK(EclManager::RunEcl, CASE, 57)
+    void th06_wall_prac_boss_pos(Enemy* enemy)
+    {
+        if (thPracParam.mode && thPracParam.stage == 5 && thPracParam.wall_prac_st6 &&
+            thPracParam.section == TH06_ST6_BOSS9) {
+            g_last_boss_x = enemy->position.x;
+            g_last_boss_y = enemy->position.y;
         }
-        return angle_pl-std::hypot(x-bossx,y-bossy)*3.14159f/256.0f+(random()-0.5f)*2.0f*0.34f;
     }
-    return random()*6.28318f-3.1415926f;
-}
-inline float WallSnipe(float original,float bx,float by,float px,float py,int near,int far) {
-    const float distance=std::min(std::hypot(px-bx,py-by),400.0f);
-    const float random_near=1.0f-near/100.0f,random_far=1.0f-far/100.0f;
-    return original*(distance*(random_far-random_near)/400.0f+random_near)+std::atan2(py-by,px-bx);
-}
+
+    MOD_HOOK(EnemyEclInstr::ExInsStage6Func9, MODIFY_VARIABLE, "randomAngleModifier", 1)
+    float th06_wall_prac(float original, Enemy* enemy)
+#else
+    static float WallPracticeAngle(float original, float bossx, float bossy)
+#endif
+    {
+        if (!thPracParam.mode || thPracParam.stage != 5 || !thPracParam.wall_prac_st6)
+            return original;
+#ifdef THPRAC_PORTABLE
+        const float bossx = enemy->position.x, bossy = enemy->position.y;
+        const float plx = g_Player.positionCenter.x, ply = g_Player.positionCenter.y;
+#else
+        const float plx = *(float*)0x6CAA68, ply = *(float*)0x6CAA6C;
+#endif
+        auto GetRandF = [] {
+#ifdef THPRAC_PORTABLE
+            const auto value = g_Rng.GetRandomU32();
+#else
+            const auto value = reinterpret_cast<unsigned int(__fastcall*)(DWORD)>(0x41E7F0)(0x69D8F8);
+#endif
+            return static_cast<float>(double(value) / 4294967296.0);
+        };
+        auto nearest = [](float x, float y, ImVec2& position) {
+            float distance = 99999.0f;
+            for (int i = 0; i < 640; ++i) {
+#ifdef THPRAC_PORTABLE
+                const auto& bullet = g_BulletManager.bullets[i];
+                auto* sprite = bullet.sprites.spriteBullet.sprite;
+                if (!bullet.state || bullet.state == 5 || !sprite ||
+                    !(sprite->heightPx < 30.0f) || bullet.speed != 0.0f) continue;
+                ImVec2 pos{bullet.pos.x, bullet.pos.y};
+#else
+                DWORD pbt = 0x005AB5F8 + i * 0x5C4;
+                auto state = *(WORD*)(pbt + 0x5BE);
+                if (!state || state == 5 || !*(DWORD*)(pbt + 0xC0) ||
+                    !(*(float*)(*(DWORD*)(pbt + 0xC0) + 0x2C) < 30.0f) ||
+                    *(float*)(pbt + 0x584) != 0.0f) continue;
+                ImVec2 pos = *(ImVec2*)(pbt + 0x560);
+#endif
+                const float d = hypotf(pos.x - x, pos.y - y);
+                if (distance > d) {
+                    position = pos;
+                    distance = d;
+                }
+            }
+            return distance;
+        };
+        const float angle_pl = atan2f(ply - bossy, plx - bossx);
+        ImVec2 bt_pos{0.0f, 0.0f};
+        if (thPracParam.section == TH06_ST6_BOSS6) {
+            const float dist_pl = hypotf(ply - bossy, plx - bossx);
+            const float decision = GetRandF();
+            if (decision < 0.4f) {
+                const float min_dist_bt = nearest(bossx, bossy, bt_pos);
+                if (decision < 0.2f)
+                    return angle_pl - min_dist_bt * 3.14159f / 256.0f - 0.5235988f + GetRandF() * 0.5235988f;
+                return angle_pl - min_dist_bt * 3.14159f / 256.0f - 1.570796f + GetRandF() * 1.745329f;
+            }
+            if (decision < 0.9f)
+                return 3.14159f - dist_pl * 3.14159f / 256.0f - 0.2617f + GetRandF() * 0.5235988f;
+        } else if (thPracParam.section == TH06_ST6_BOSS9) {
+            if (GetRandF() < 0.8) {
+                nearest(g_last_boss_x, g_last_boss_y, bt_pos);
+                return angle_pl - hypotf(bt_pos.x - bossx, bt_pos.y - bossy) * 3.14159f / 256.0f
+                    + (GetRandF() - 0.5f) * 2.0f * 0.34f;
+            }
+        } else {
+            return original;
+        }
+        return GetRandF() * 6.28318f - 3.1415926f;
+    }
+
+#ifdef THPRAC_PORTABLE
+    MOD_HOOK(EnemyEclInstr::Stage6AccelerationAngle, MODIFY_RETURN, 1)
+    float th06_wall_prac2(float original, float x, float y)
+#else
+    static float WallPracticeSnipe(float original, float x, float y)
+#endif
+    {
+        if (!thPracParam.mode || thPracParam.stage != 5 || !thPracParam.wall_prac_st6 ||
+            thPracParam.section != TH06_ST6_BOSS9 ||
+            (thPracParam.snipeN <= 0 && thPracParam.snipeF <= 0)) return original;
+#ifdef THPRAC_PORTABLE
+        const float plx = g_Player.positionCenter.x, ply = g_Player.positionCenter.y;
+#else
+        const float plx = *(float*)0x6CAA68, ply = *(float*)0x6CAA6C;
+#endif
+        float dist_pl = hypotf(plx - x, ply - y);
+        const float angle_pl = atan2f(ply - y, plx - x);
+        const float random_near = 1.0f - thPracParam.snipeN / 100.0f;
+        const float random_far = 1.0f - thPracParam.snipeF / 100.0f;
+        if (dist_pl > 400.0f) dist_pl = 400.0f;
+        return original * (dist_pl * (random_far - random_near) / 400.0f + random_near) + angle_pl;
+    }
+
+#ifdef THPRAC_PORTABLE
     bool THGuiCreate(int locale)
     {
         if (g_gameGuiContext) return true;
@@ -3591,8 +3740,7 @@ inline float WallSnipe(float original,float bx,float by,float px,float py,int ne
         if (info.booksInfo.is_books) ++info.booksInfo.time_books;
         TH06Save::singleton().IncreaseGameTime();
         if (g_adv_igi_options.th06_show_hitbox && !g_hitbox_textureID) ReloadHitbox();
-        RenderPlHitbox(ImGui::GetBackgroundDrawList(), g_adv_igi_options.th06_show_hitbox,
-                       g_hitbox_textureID, g_hitbox_sz, 1.f);
+        RenderPlHitbox(ImGui::GetBackgroundDrawList());
         if (liveGame()) SSS::SSS_Update(6, {g_Player.positionCenter.x, g_Player.positionCenter.y});
         RenderRepMarker(p);
         if (liveGame() && g_adv_igi_options.th06_showBossLifeThreshold) {
@@ -3602,7 +3750,7 @@ inline float WallSnipe(float original,float bx,float by,float px,float py,int ne
                 p->AddRectFilled({ 80, 16 }, { 80 + 288 * std::clamp(ratio, 0.f, 1.f), 19 }, 0xffaaaaff);
             }
         }
-        RenderBtHitbox(p, g_show_bullet_hitbox);
+        RenderBtHitbox(p);
         RenderLockTimer(p);
         GameUpdateOuter(p, 6);
         bool drawCursor = THAdvOptWnd::StaticUpdate() || THGuiPrac::singleton().IsOpen();
@@ -4085,250 +4233,10 @@ inline float WallSnipe(float original,float bx,float by,float px,float py,int ne
         return enraged || (thPracParam.mode && thPracParam.section == TH06_ST7_END_S10 && thPracParam.phase == 1);
     }
 
-    static bool wallPractice()
-    {
-        return thPracParam.mode && thPracParam.stage == 5 && thPracParam.wall_prac_st6;
-    }
-
-    MOD_HOOK(EclManager::RunEcl, CASE, 57)
-    void th06_wall_boss(Enemy* enemy)
-    {
-        if (wallPractice() && thPracParam.section == TH06_ST6_BOSS9) {
-            g_last_boss_x = enemy->position.x;
-            g_last_boss_y = enemy->position.y;
-        }
-    }
-
-    static float wallX, wallY;
-    MOD_HOOK(EnemyEclInstr::ExInsStage6Func9, HEAD)
-    void th06_wall_position(Enemy* enemy)
-    {
-        wallX = enemy->position.x;
-        wallY = enemy->position.y;
-    }
-
-    MOD_HOOK(EnemyEclInstr::ExInsStage6Func9, MODIFY_VARIABLE, "randomAngleModifier", 1)
-    float th06_wall_angle(float randomAngleModifier)
-    {
-        int section = thPracParam.section;
-        if (!wallPractice() || (section != TH06_ST6_BOSS6 && section != TH06_ST6_BOSS9)) return randomAngleModifier;
-        return WallAngle(section, wallX, wallY, g_Player.positionCenter.x,
-            g_Player.positionCenter.y, g_last_boss_x, g_last_boss_y, g_BulletManager.bullets,
-            [] { return float(double(g_Rng.GetRandomU32()) / 4294967296.0); });
-    }
-
-    MOD_HOOK(EnemyEclInstr::Stage6AccelerationAngle, HEAD)
-    void th06_wall_bullet(float x, float y)
-    {
-        wallX = x;
-        wallY = y;
-    }
-
-    MOD_HOOK(EnemyEclInstr::Stage6AccelerationAngle, MODIFY_RETURN, 1)
-    float th06_wall_snipe(float angle)
-    {
-        if (!wallPractice() || thPracParam.section != TH06_ST6_BOSS9 ||
-            (thPracParam.snipeN <= 0 && thPracParam.snipeF <= 0)) return angle;
-        return WallSnipe(angle, wallX, wallY, g_Player.positionCenter.x, g_Player.positionCenter.y,
-                         thPracParam.snipeN, thPracParam.snipeF);
-    }
 
 }
 }
 #else
-    static float MInterpolation(float t, float a, float b)
-    {
-        if (t < 0.0f) {
-            return a;
-        } else if (t < 0.5) {
-            float k = (b - a) * 2.0f;
-            return k * t * t + a;
-        } else if (t < 1.0f) {
-            float k = (b - a) * 2.0f;
-            t = t - 1.0f;
-            return -k * t * t + b;
-        }
-        return b;
-    }
-    static void RenderRepMarker(ImDrawList* p)
-    {
-        if (g_adv_igi_options.th06_showRepMarker) {
-            DWORD is_rep = *(DWORD*)(0x69BCBC);
-            DWORD gameState = *(DWORD*)(0x6C6EA4);
-            if (is_rep && gameState == 2) {
-                auto f = ImGui::GetFont();
-                auto sz = f->CalcTextSizeA(20, 100, 100, "ＲＥＰ");
-                ImVec2 p1 = { 416.0f, 464.0f };
-                p->AddRectFilled({ p1.x - sz.x, p1.y - sz.y }, p1, 0x77000000);
-                p->AddText(f, 20, { p1.x - sz.x, p1.y - sz.y }, 0xFFFFFFFF, "ＲＥＰ");
-            }
-        }
-    }
-    static void RenderPlHitbox(ImDrawList* p)
-    {
-        { // player hitbox
-            static float t = 0.0f;
-            static bool is_shift_pressed = false;
-            if (g_adv_igi_options.th06_show_hitbox && g_hitbox_textureID != NULL) {
-                bool is_time_stopped = *(BYTE*)(0x69BCCC);
-                DWORD gameState = *(DWORD*)(0x6C6EA4);
-                BYTE pauseMenuState = *(BYTE*)(0x69D4BF);
-                WORD keyState = *(WORD*)(0x69D904);
-                if (!is_time_stopped)
-                    is_shift_pressed = keyState & 0x4;
-                if (gameState == 2 && is_shift_pressed) {
-                    if (pauseMenuState == 0) {
-                        if (!is_time_stopped)
-                            t += 1.0f;
-                        float scale = MInterpolation(t / 18.0f, 1.5f, 1.0f),
-                              scale2 = MInterpolation(t / 12.0f, 0.3f, 1.0f),
-                              angle = 3.14159f,
-                              angle2 = 0.0f,
-                              alpha = t < 6.0f ? t / 6.0f : 1.0f;
-                        if (t < 18.0f) {
-                            angle = MInterpolation(t / 18.0f, 3.14159f, -3.14159f);
-                            angle2 = -angle;
-                        } else {
-                            angle = -3.14159f + t * 0.05235988f;
-                            angle2 = 3.14159f - t * 0.05235988f;
-                        }
-                        scale *= 0.75f;
-                        scale2 *= 0.75f; // 32->24
-                        p->PushClipRect({ 32.0f, 16.0f }, { 416.0f, 464.0f });
-                        ImVec2 p1 = { *(float*)(0x6CAA68) + 32.0f, *(float*)(0x6CAA6C) + 16.0f };
-                        float c, s;
-                        c = cosf(angle) * scale * g_hitbox_sz.x, s = sinf(angle) * scale * g_hitbox_sz.y;
-                        p->AddImageQuad(g_hitbox_textureID, { p1.x + c, p1.y + s }, { p1.x - s, p1.y + c }, { p1.x - c, p1.y - s }, { p1.x + s, p1.y - c }, { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 }, ImGui::ColorConvertFloat4ToU32({ 1, 1, 1, alpha }));
-                        c = cosf(angle2) * scale2 * g_hitbox_sz.x, s = sinf(angle2) * scale2 * g_hitbox_sz.y;
-                        p->AddImageQuad(g_hitbox_textureID, { p1.x + c, p1.y + s }, { p1.x - s, p1.y + c }, { p1.x - c, p1.y - s }, { p1.x + s, p1.y - c });
-                        p->PopClipRect();
-                    }
-                } else {
-                    t = 0.0f;
-                }
-            }
-        }
-    }
-    static void RenderBtHitbox(ImDrawList* p)
-    {
-        // show bullet hitbox
-        if (g_show_bullet_hitbox) {
-            DWORD is_practice = *(DWORD*)(0x69d4c3);
-            DWORD gameState = *(DWORD*)(0x6C6EA4);
-            DWORD is_rep = *(DWORD*)(0x69BCBC);
-            if (((is_practice) || (is_rep) || (thPracParam.mode)) && gameState == 2) {
-                p->PushClipRect({ 32.0f, 16.0f }, { 416.0f, 464.0f });
-                ImVec2 stage_pos = { 32.0f, 16.0f };
-                ImVec2 plpos1 = *(ImVec2*)(0x6CAA80);
-                ImVec2 plpos2 = *(ImVec2*)(0x6CAA8C);
-                float plhit = plpos2.x - plpos1.x;
-
-                // bullet hitbox
-                for (int i = 0; i < 640; i++) {
-                    DWORD pbt = 0x005AB5F8 + i * 0x5C4;
-                    if ((*(WORD*)(pbt + 0x5BE) != 1) || (*(WORD*)(pbt + 0x5BE) == 0)) {
-                        continue;
-                    }
-                    ImVec2 pos = *(ImVec2*)(pbt + 0x560);
-                    ImVec2 hit = *(ImVec2*)(pbt + 0x550);
-
-                    ImVec2 p1 = { pos.x - hit.x * 0.5f - plhit * 0.5f + stage_pos.x, pos.y - hit.y * 0.5f - plhit * 0.5f + stage_pos.y };
-                    ImVec2 p2 = { pos.x + hit.x * 0.5f + plhit * 0.5f + stage_pos.x, pos.y + hit.y * 0.5f + plhit * 0.5f + stage_pos.y };
-                    p->AddRectFilled(p1, p2, 0x88002288);
-                    p->AddRect(p1, p2, 0xFFFFFFFF, 0.0f);
-                }
-
-                // laser hitbox
-                for (int i = 0; i < 64; i++) {
-                    DWORD pls = 0x00691FF8 + 0x270 * i;
-                    DWORD is_used = *(DWORD*)(pls + 0x258);
-                    if (is_used) {
-                        ImVec2 pos = *(ImVec2*)(pls + 0x220);
-                        float angle = *(float*)(pls + 0x22C);
-                        float quat_width = *(float*)(pls + 0x23C) * 0.5f * 0.5f;
-                        float half_width_pl = plhit * 0.5f;
-                        float start_ofs = *(float*)(pls + 0x230);
-                        float end_ofs = *(float*)(pls + 0x234);
-                        int state = *(DWORD*)(pls + 0x26C);
-
-                        int start_time_graze = *(DWORD*)(pls + 0x248);
-                        int end_time_graze = *(DWORD*)(pls + 0x254);
-                        int time_cur_state = *(DWORD*)(pls + 0x264);
-                        float sub_frame = *(float*)(pls + 0x260);
-                        if (state == 0) {
-                            int state_change_time_hit = *(DWORD*)(pls + 0x244);
-                            float l2 = 0.0f;
-                            if (time_cur_state <= state_change_time_hit - std::max(30, state_change_time_hit)) {
-                                l2 = 1.2f * 0.5f;
-                            } else {
-                                l2 = quat_width * ((float)time_cur_state + sub_frame) / (float)state_change_time_hit;
-                            }
-                            float mid = (start_ofs + end_ofs) * 0.5f;
-                            start_ofs = mid - l2;
-                            end_ofs = mid + l2;
-                        }
-                        if (state == 2) {
-                            int state_change_time_disappear = *(DWORD*)(pls + 0x250);
-                            float l2 = 0.0f;
-                            if (state_change_time_disappear > 0) {
-                                l2 = quat_width - quat_width * ((float)time_cur_state + sub_frame) / (float)state_change_time_disappear;
-                            }
-                            float mid = (start_ofs + end_ofs) * 0.5f;
-                            start_ofs = mid - l2;
-                            end_ofs = mid + l2;
-                        }
-                        if (state == 1 || (state == 0 && time_cur_state >= start_time_graze) || (state == 2 && time_cur_state < end_time_graze)) {
-                            float c = cosf(angle);
-                            float s = sinf(angle);
-                            ImVec2 hitpos[4] = {
-                                { start_ofs - half_width_pl, -quat_width - half_width_pl },
-                                { end_ofs + half_width_pl, -quat_width - half_width_pl },
-                                { end_ofs + half_width_pl, quat_width + half_width_pl },
-                                { start_ofs - half_width_pl, quat_width + half_width_pl }
-                            };
-                            auto RotPos = [](ImVec2 p, float c, float s) -> ImVec2 {
-                                return { p.x * c - p.y * s, p.x * s + p.y * c };
-                            };
-                            for (int j = 0; j < 4; j++) {
-                                hitpos[j] = RotPos(hitpos[j], c, s);
-                                hitpos[j].x += pos.x + stage_pos.x;
-                                hitpos[j].y += pos.y + stage_pos.y;
-                            }
-                            p->AddQuad(hitpos[0], hitpos[1], hitpos[2], hitpos[3], 0xFFFF0000);
-                            p->AddQuadFilled(hitpos[0], hitpos[1], hitpos[2], hitpos[3], 0x88882200);
-                        }
-                    }
-                }
-
-                // enemy hitbox
-                for (int i = 0; i < 0x100; i++) {
-                    DWORD penm = 0x4B79C8 + 0xED0 + i * 0xEC8;
-                    if (*(char*)(0xE50 + penm) < 0) {
-                        if ((*(BYTE*)(penm + 0xE51) & 4) != 0 && (*(BYTE*)(penm + 0xE51) & 2) != 0 && (*(BYTE*)(penm + 0xE51) & 1) != 0) {
-                            ImVec2 pos = *(ImVec2*)(penm + 0xC6C);
-                            ImVec2 hit = *(ImVec2*)(penm + 0xC78);
-                            hit.x *= 0.666666f;
-                            hit.y *= 0.666666f;
-                            ImVec2 p1 = { pos.x - hit.x * 0.5f - plhit * 0.5f + stage_pos.x, pos.y - hit.y * 0.5f - plhit * 0.5f + stage_pos.y };
-                            ImVec2 p2 = { pos.x + hit.x * 0.5f + plhit * 0.5f + stage_pos.x, pos.y + hit.y * 0.5f + plhit * 0.5f + stage_pos.y };
-                            p->AddRectFilled(p1, p2, 0xAAFF5500);
-                            p->AddRect(p1, p2, 0xFFFFFFFF);
-                        }
-                    }
-                }
-                 p->PopClipRect();
-            }
-        }
-    }
-    static void RenderLockTimer(ImDrawList* p)
-    {
-        if (g_adv_igi_options.enable_lock_timer_autoly && *THOverlay::singleton().mTimeLock) {
-            std::string time_text = std::format("{:.2f}", (float)g_lock_timer / 60.0f);
-            auto sz = ImGui::CalcTextSize(time_text.c_str());
-            p->AddRectFilled({ 32.0f, 0.0f }, { 110.0f, sz.y }, 0xFFFFFFFF);
-            p->AddText({ 110.0f - sz.x, 0.0f }, 0xFF000000, time_text.c_str());
-        }
-    }
     int th06_called_get_random_f32_zero_to_one_cnt = 0;
 
     EHOOK_ST(th06_result_screen_create, 0x42d812, 4, {
@@ -4656,117 +4564,29 @@ inline float WallSnipe(float original,float bx,float by,float px,float py,int ne
             pCtx->Eip = 0x40e1d8;
         }
     })
-    EHOOK_DY(th06_wall_prac_boss_pos, 0x40907F,3,{
-        if (thPracParam.mode && thPracParam.stage == 5 && thPracParam.wall_prac_st6 && thPracParam.section == TH06_ST6_BOSS9) {
+    EHOOK_DY(th06_wall_prac_boss_pos, 0x40907F, 3, {
+        if (thPracParam.mode && thPracParam.stage == 5 && thPracParam.wall_prac_st6 &&
+            thPracParam.section == TH06_ST6_BOSS9) {
             DWORD penm = *(DWORD*)(pCtx->Ebp + 0x8);
             g_last_boss_x = *(float*)(penm + 0xC6C);
             g_last_boss_y = *(float*)(penm + 0xC70);
         }
     })
-    EHOOK_DY(th06_wall_prac, 0x40D57C,7,{
-        if (thPracParam.mode && thPracParam.stage == 5  && thPracParam.wall_prac_st6) {
-            auto GetRandF = []() -> float {
-                unsigned int(__fastcall * sb_41E7F0_rand_int)(DWORD thiz);
-                sb_41E7F0_rand_int = (decltype(sb_41E7F0_rand_int))0x41E7F0;
-                unsigned int randi = sb_41E7F0_rand_int(0x69D8F8);
-                return static_cast<float>((double)randi / 4294967296.0);
-            }; // rand from 0 to 1
-            if (thPracParam.section == TH06_ST6_BOSS6)
-            {
-                float posb1 = 0.4;
-                float posb2 = 0.9;
-                float posb3 = 0.2;
-               
-                float* wall_angle = (float*)(pCtx->Ebp - 0x68);
-                DWORD penm = *(DWORD*)(pCtx->Ebp + 0x8);
-                float bossx = *(float*)(penm + 0xC6C);
-                float bossy = *(float*)(penm + 0xC70);
-                float plx = *(float*)(0x6CAA68);
-                float ply = *(float*)(0x6CAA6C);
-                float angle_pl = atan2f(ply - bossy, plx - bossx);
-                float dist_pl = hypotf(ply - bossy, plx - bossx);
-                
-                float decision = GetRandF();
-                
-                // - 1.570796f + GetRandF() * 1.745329f
-                if (decision < posb1) {
-                    float min_dist_bt = 99999.0f;
-                    for (int i = 0; i < 640; i++) {
-                        DWORD pbt = 0x005AB5F8 + i * 0x5C4;
-                        if (*(WORD*)(pbt + 0x5BE)
-                            && *(WORD*)(pbt + 0x5BE) != 5
-                            && *(DWORD*)(pbt + 0xC0)
-                            && *(float*)(*(DWORD*)(pbt + 0xC0) + 0x2C) < 30.0
-                            && *(float*)(pbt + 0x584) == 0.0)
-                        {
-                            ImVec2 pos = *(ImVec2*)(pbt + 0x560);
-                            min_dist_bt = std::min(min_dist_bt, hypotf(pos.x - bossx, pos.y - bossy));
-                        }
-                    }
-                    if (decision < posb3)
-                        *wall_angle = angle_pl - min_dist_bt * 3.14159f / 256.0f - 0.5235988f + GetRandF() * 0.5235988f; // -30 deg ~ 0deg
-                    else
-                        *wall_angle = angle_pl - min_dist_bt * 3.14159f / 256.0f - 1.570796f + GetRandF() * 1.745329f; // -90 deg ~ 10deg
-                } else if (decision < posb2) {
-                    // angle = randA + dist*pi/256 = pi
-                    // => randA = pi - dist*pi/256
-                    *wall_angle = 3.14159f - dist_pl * 3.14159f / 256.0f - 0.2617f + GetRandF() * 0.5235988f; //
-                }else {
-                    *wall_angle = GetRandF() * 6.28318f - 3.1415926f;
-                }
-            } else if (thPracParam.section == TH06_ST6_BOSS9) {
-                float* wall_angle = (float*)(pCtx->Ebp - 0x68);
-                DWORD penm = *(DWORD*)(pCtx->Ebp + 0x8);
-                float bossx = *(float*)(penm + 0xC6C);
-                float bossy = *(float*)(penm + 0xC70);
-                float plx = *(float*)(0x6CAA68);
-                float ply = *(float*)(0x6CAA6C);
-                float angle_pl = atan2f(ply - bossy, plx - bossx);
-
-                float decision = GetRandF();
-                if (decision < 0.8) {
-                    float min_dist_bt = 99999.0f;
-                    ImVec2 bt_pos = { 0.0f, 0.0f };
-                    for (int i = 0; i < 640; i++) {
-                        DWORD pbt = 0x005AB5F8 + i * 0x5C4;
-                        if (*(WORD*)(pbt + 0x5BE)
-                            && *(WORD*)(pbt + 0x5BE) != 5
-                            && *(DWORD*)(pbt + 0xC0)
-                            && *(float*)(*(DWORD*)(pbt + 0xC0) + 0x2C) < 30.0
-                            && *(float*)(pbt + 0x584) == 0.0) {
-                            ImVec2 pos = *(ImVec2*)(pbt + 0x560);
-                            auto dist = hypotf(pos.x - g_last_boss_x, pos.y - g_last_boss_y);
-                            if (min_dist_bt > dist) {
-                                min_dist_bt = dist;
-                                bt_pos = pos;
-                            }
-                        }
-                    }
-                    *wall_angle = angle_pl - hypotf(bt_pos.x - bossx, bt_pos.y - bossy) * 3.14159f / 256.0f + (GetRandF() - 0.5f) * 2.0f * 0.34f;
-                }else {
-                    *wall_angle = GetRandF() * 6.28318f - 3.1415926f;
-                }
-            }
+    EHOOK_DY(th06_wall_prac, 0x40D57C, 7, {
+        if (thPracParam.mode && thPracParam.stage == 5 && thPracParam.wall_prac_st6 &&
+            (thPracParam.section == TH06_ST6_BOSS6 || thPracParam.section == TH06_ST6_BOSS9)) {
+            DWORD penm = *(DWORD*)(pCtx->Ebp + 0x8);
+            auto& angle = *(float*)(pCtx->Ebp - 0x68);
+            angle = WallPracticeAngle(angle, *(float*)(penm + 0xC6C), *(float*)(penm + 0xC70));
         }
     })
-    EHOOK_DY(th06_wall_prac2, 0x0040D900,6,{
-        if (thPracParam.mode && thPracParam.stage == 5 && thPracParam.wall_prac_st6 && thPracParam.section == TH06_ST6_BOSS9 
-            && (thPracParam.snipeF > 0 || thPracParam.snipeN > 0)
-            ) {
-                float* angle = (float*)(pCtx->Ebp - 0x70);
-                DWORD pbt = *(DWORD*)(pCtx->Ebp - 0x60);
-                ImVec2 pos = *(ImVec2*)(pbt + 0x560);
-                float plx = *(float*)(0x6CAA68);
-                float ply = *(float*)(0x6CAA6C);
-                float dist_pl = hypotf(plx - pos.x, ply - pos.y);
-                float angle_pl = atan2f(ply - pos.y, plx - pos.x);
-                float random_near = 1.0f - thPracParam.snipeN/100.0f;
-                float random_far = 1.0f - thPracParam.snipeF / 100.0f;
-                if (dist_pl > 400.0f) {
-                    dist_pl = 400.0f;
-                }
-                *angle = *angle * (dist_pl * (random_far - random_near) / 400.0f + random_near) + angle_pl;
-
+    EHOOK_DY(th06_wall_prac2, 0x0040D900, 6, {
+        if (thPracParam.mode && thPracParam.stage == 5 && thPracParam.wall_prac_st6 &&
+            thPracParam.section == TH06_ST6_BOSS9 && (thPracParam.snipeF > 0 || thPracParam.snipeN > 0)) {
+            DWORD pbt = *(DWORD*)(pCtx->Ebp - 0x60);
+            const auto pos = *(ImVec2*)(pbt + 0x560);
+            auto& angle = *(float*)(pCtx->Ebp - 0x70);
+            angle = WallPracticeSnipe(angle, pos.x, pos.y);
         }
     })
     PATCH_DY(th06_disable_menu, 0x439ab2, "9090909090")

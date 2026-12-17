@@ -27,6 +27,7 @@
   ],
   "games": {
     "th13": {
+      "font": "installedWithFallback",
       "game": {
         "web/cpp/game/TitleSelectionMenu": "web/cpp/game/TitleSelectionMenu",
         "web/cpp/game/StageBattle": "web/cpp/game/StageBattle",
@@ -46,6 +47,7 @@
       "native": {}
     },
     "th17": {
+      "font": "installedWithFallback",
       "game": {
         "web/cpp/game/TitleAnimalMenu": "web/cpp/game/TitleAnimalMenu",
         "web/cpp/game/TitleSpellPractice": "web/cpp/game/TitleSpellPractice",
@@ -79,6 +81,7 @@
       "native": {}
     },
     "th16": {
+      "font": "installed",
       "game": {
         "web/cpp/game/GameSession": "web/cpp/game/GameSession",
         "web/cpp/game/TitleScene": "web/cpp/game/TitleScene",
@@ -101,6 +104,7 @@
       "native": {}
     },
     "th14": {
+      "font": "installedWithFallback",
       "game": {
         "runtimes/th12/th12_web/cpp/game/GameSession": "runtimes/th12/th12_web/cpp/game/GameSession",
         "runtimes/th12/th12_web/cpp/game/TitleMenu": "runtimes/th12/th12_web/cpp/game/TitleMenu",
@@ -133,6 +137,7 @@
       ]
     },
     "th11": {
+      "font": "installed",
       "game": {
         "web/cpp/game/GameSession": "web/cpp/game/GameSession",
         "web/cpp/game/TitleMenu": "web/cpp/game/TitleMenu",
@@ -158,6 +163,7 @@
       "native": {}
     },
     "th10": {
+      "font": "installed",
       "includes": [
         "web/cpp/game",
         "web/cpp/sdl",
@@ -286,7 +292,7 @@
       ],
       "textures": true,
       "backendTextures": true,
-      "bindingHeader": "portable/th06/bindings.hpp"
+      "bindingHeaders": ["src/AnmManager.hpp", "src/EnemyManager.hpp", "src/Gui.hpp"]
     },
     "th08": {
       "game": {

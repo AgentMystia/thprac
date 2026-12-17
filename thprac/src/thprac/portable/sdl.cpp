@@ -3,6 +3,7 @@
 #include "imgui_internal.h"
 #include "backends/imgui_impl_opengl3.h"
 #include <SDL3/SDL.h>
+#include <eagler/input/SdlWindowInput.hpp>
 #include <eagler/presentation/SdlGameViewport.hpp>
 #include <eagler/thprac/PracticeSdlKeyboard.hpp>
 #include <cstring>
@@ -108,9 +109,29 @@ void reset_input() {
     g_fast_re_opt.fast_retry_count_down=0;
     touches.reset();
     cancel_pointer();
+    if (g_gameGuiContext) {
+        auto& io = g_gameGuiContext->IO;
+        std::fill_n(io.KeysDown, IM_ARRAYSIZE(io.KeysDown), false);
+        io.KeyCtrl = io.KeyShift = io.KeyAlt = io.KeySuper = false;
+        io.InputQueueCharacters.clear();
+    }
 }
 
-void cancel_pointer() { pointer = {}; }
+void cancel_pointer()
+{
+    pointer = {};
+    if (!g_gameGuiContext) return;
+    auto* saved = ImGui::GetCurrentContext();
+    ImGui::SetCurrentContext(g_gameGuiContext);
+    auto& io = ImGui::GetIO();
+    io.MouseDown[0] = false;
+    io.MousePos = {-FLT_MAX, -FLT_MAX};
+    io.MouseWheel = io.MouseWheelH = 0;
+    // A canceled drag is not a release over the last hovered button.
+    if (g_gameGuiContext->ActiveIdSource == ImGuiInputSource_Mouse)
+        ImGui::ClearActiveID();
+    ImGui::SetCurrentContext(saved);
+}
 
 PointerHit pointer_hit(float x, float y)
 {
@@ -146,7 +167,7 @@ bool captures_keyboard() {
 }
 
 void pointer_event(const SDL_Event& event) {
-    if (!g_gameGuiContext) return;
+    if (!g_gameGuiContext || !eagler::input::IsGameWindowEvent(event)) return;
     auto& p=pointer;
     switch (event.type) {
     case SDL_EVENT_WINDOW_FOCUS_LOST:
@@ -163,6 +184,15 @@ void pointer_event(const SDL_Event& event) {
     case SDL_EVENT_FINGER_CANCELED: {
         const auto& t=event.tfinger;
         if (t.touchID==SDL_MOUSE_TOUCHID) return;
+        if (event.type==SDL_EVENT_FINGER_CANCELED) {
+            if (p.touch==t.touchID && p.finger==t.fingerID) cancel_pointer();
+            return;
+        }
+        if (!std::isfinite(t.x) || !std::isfinite(t.y)) {
+            if (event.type==SDL_EVENT_FINGER_UP && p.touch==t.touchID && p.finger==t.fingerID)
+                cancel_pointer();
+            return;
+        }
         const auto view=eagler::presentation::SdlGameViewport(SDL_GL_GetCurrentWindow());
         const float x=view.TouchX(t.x), y=view.TouchY(t.y);
         if (event.type==SDL_EVENT_FINGER_DOWN) {
@@ -171,7 +201,6 @@ void pointer_event(const SDL_Event& event) {
             p.touch=t.touchID;
             p.finger=t.fingerID;
         } else if (!p.touch || p.touch!=t.touchID || p.finger!=t.fingerID) return;
-        if (event.type==SDL_EVENT_FINGER_CANCELED) { p={}; return; }
         p.pos={x*640.f,y*480.f};
         if (event.type!=SDL_EVENT_FINGER_MOTION) p.button(event.type==SDL_EVENT_FINGER_DOWN);
         if (event.type==SDL_EVENT_FINGER_UP) {
@@ -194,7 +223,11 @@ void pointer_event(const SDL_Event& event) {
         if (p.touch || (motion ? event.motion.which : event.button.which)==SDL_TOUCH_MOUSEID) return;
         if (!motion && event.button.button!=SDL_BUTTON_LEFT) return;
         float x=motion?event.motion.x:event.button.x, y=motion?event.motion.y:event.button.y;
-        if (!eagler::presentation::GamePointer(SDL_GL_GetCurrentWindow(),x,y)) return;
+        if (!std::isfinite(x) || !std::isfinite(y) ||
+            !eagler::presentation::GamePointer(SDL_GL_GetCurrentWindow(),x,y)) {
+            if (event.type==SDL_EVENT_MOUSE_BUTTON_UP) cancel_pointer();
+            return;
+        }
         if (event.type==SDL_EVENT_MOUSE_BUTTON_DOWN && (x<0 || x>=640 || y<0 || y>=480)) return;
         p.pos={x,y};
         if (!motion) p.button(event.type==SDL_EVENT_MOUSE_BUTTON_DOWN);
@@ -214,8 +247,7 @@ void close_overlay() {
     ImGui::DestroyContext(g_gameGuiContext);
     if (saved!=g_gameGuiContext) ImGui::SetCurrentContext(saved);
     g_gameGuiContext=nullptr;
-    pointer={};
-    std::fill_n(previous,256,false);
+    reset_input();
 }
 }
 }

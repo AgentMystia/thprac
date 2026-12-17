@@ -180,7 +180,7 @@ namespace TH143 {
     }
 
     // 0044f272 selects the active phase after the hit effect and sound.
-    MOD_HOOK(stage::playerDie, MODIFY_VARIABLE, "nextPhase", 1)
+    MOD_HOOK(stage::playerDie, MODIFY_ASSIGNMENT, "phase", 1)
     int th143_muteki(int phase)
     {
         return *THOverlay::singleton().mMuteki ? 1 : phase;
@@ -194,20 +194,20 @@ namespace TH143 {
         return *THOverlay::singleton().mInfItems;
     }
 
-    MOD_HOOK(stage::skillSecondaryBegin, MODIFY_VARIABLE, "cost", 1)
-    int th143_secondary_items(int cost)
+    MOD_HOOK(stage::skillSecondaryBegin, GUARD_WRITE, "skillSecondaryUses", "--")
+    bool th143_secondary_items()
     {
-        return *THOverlay::singleton().mInfItems ? 0 : cost;
+        return !*THOverlay::singleton().mInfItems;
     }
 
     // 0041894d and 004215c8 leave the animation and lifetime clocks running.
-    MOD_HOOK(stage::spellTick, MODIFY_VARIABLE, "decay", 1)
-    bool th143_spell_bonus(bool decay)
+    MOD_HOOK(stage::spellTick, GUARD_WRITE, "spellBonus", "=")
+    bool th143_spell_bonus()
     {
-        return decay && !*THOverlay::singleton().mTimeLock;
+        return !*THOverlay::singleton().mTimeLock;
     }
 
-    MOD_HOOK(stage::enemyAdvanceClocks, GUARD_STORE, &GameClock::current)
+    MOD_HOOK(stage::enemyAdvanceClocks, GUARD_WRITE, "current", "++")
     bool th143_phase_clock()
     {
         return !*THOverlay::singleton().mTimeLock;

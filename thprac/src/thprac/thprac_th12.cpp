@@ -16,7 +16,10 @@
 #include "portable/sdl.hpp"
 #include "thprac_games_hooks.h"
 #include <bit>
-#include <sstream>
+#include <limits>
+#include <optional>
+#include <algorithm>
+#include <array>
 #include <unordered_set>
 #endif
 #include "thprac_utils.h"
@@ -95,6 +98,11 @@ namespace TH12 {
         float phase1, phase2, phase3, phase4;
 
         std::vector<PlayerDamageSource> reimuADmgSrcs[5];
+#ifdef THPRAC_PORTABLE
+        // The host stores DS12 alongside the replay. Never cast a Windows
+        // PlayerDamageSource (which contains process addresses) to a host slot.
+        std::array<std::vector<int32_t>, 5> reimuAPackets;
+#endif
         bool dlg;
 
         bool _playLock = false;
@@ -2534,139 +2542,167 @@ void TH12Init()
 }
 #else
 
-    // DS12 uses semantic fields. The native 0x74-byte structure contains
-    // process-dependent data and cannot be copied into the portable player.
+    // DS12 v1 is the on-disk extension consumed by both Game.cpp and
+    // damage-sources.mjs. Only the format boundary knows its word offsets.
     namespace damage {
-    using namespace th12;
+        using th12::pw::Manager;
+        using th12::pw::DamageSource;
+        constexpr int Magic = 0x32315344, Version = 1, HeaderWords = 6, SourceWords = 18;
+        enum class EntryResult {
+            Invalid = -1, NotApplicable, Recorded, Restored, PreservedTransition, Unavailable
+        };
+        static EntryResult result;
+        static bool fullReimuA, replay;
+        static int currentStage;
+        static uint32_t generation;
+        // startGame clears the host pool before the spawn callback. Only a
+        // live adjacent transition needs to retain the exact slot positions.
+        static std::optional<Manager> transition;
+        static std::string failure, stateBuffer;
 
-// Semantic replacement for TH12's native reimuADmgSrcs[5], not a native struct
-// blob. Word positions are explicit and independent of C++ padding/layout.
-constexpr uint32_t Magic=0x32315344u; // ASCII DS12 in little endian.
-constexpr int Version=1, HeaderWords=6, SourceWords=18, Capacity=128;
-enum class EntryResult:int {Invalid=-1,NotApplicable=0,Recorded=1,Restored=2,
-  PreservedTransition=3,Unavailable=4};
+        static bool applicable() { return Sdl::enabled && fullReimuA; }
+        static bool fail(const char* message)
+        {
+            failure = message;
+            return false;
+        }
 
+        static void reset()
+        {
+            ++generation;
+            currentStage = 0;
+            fullReimuA = replay = false;
+            result = EntryResult::NotApplicable;
+            transition.reset();
+            thPracParam.reimuAPackets = {};
+            failure.clear();
+            stateBuffer.clear();
+        }
 
-namespace {
-struct SavedStage {bool present=false;pw::Manager state;std::vector<int32_t> words;};
-struct Owner {
-  bool bound=false,replay=false,practice=false,reimuA=false;
-  int currentStage=0,carryFrom=0,carryTo=0;
-  uint32_t generation=0;
-  pw::Manager carry;
-  std::array<SavedStage,5> stages;
-  EntryResult result=EntryResult::NotApplicable;
-} owner;
-std::string failure,stateBuffer;
-const std::vector<int32_t> empty;
-bool applicable(){return Sdl::enabled&&owner.bound&&owner.reimuA&&!owner.practice;}
-bool hasActive(const pw::Manager& manager){for(const auto& source:manager.sources)if(source.flags&1u)return true;return false;}
-int32_t bits(float value){int32_t result;std::memcpy(&result,&value,4);return result;}
-float floating(int32_t value){float result;std::memcpy(&result,&value,4);return result;}
-bool fail(const char* message){failure=message;return false;}
+        static bool begin(bool isReplay, bool practice, int character, int shot)
+        {
+            reset();
+            if (unsigned(character) > 2 || unsigned(shot) > 1) return fail("Invalid Reimu A identity");
+            fullReimuA = !practice && character == 0 && shot == 0;
+            replay = isReplay;
+            return true;
+        }
 
-bool validSource(const pw::DamageSource& s){
-  // These are the semantic pool's defined flags. Imported native 0x74-byte
-  // arrays, pointers and unknown future layouts are deliberately unsupported.
-  if(!s.id||!(s.flags&1u)||(s.flags&~3u)||s.damage<0||s.accumulated<0||s.limit<0||s.cadence<0||
-    s.damage>std::numeric_limits<int>::max()-s.accumulated)return false;
-  for(float value:{s.x,s.y,s.radius,s.growth,s.width,s.height,s.widthGrowth,s.heightGrowth,s.angle,s.remainingTime})
-    if(!std::isfinite(value))return false;
-  // Manager::tick converts its remaining-time float back to int. Keep this
-  // conversion representable for imported replay data without changing values.
-  if(double(s.remainingTime)<double(std::numeric_limits<int>::min())+16384.||
-    double(s.remainingTime)>double(std::numeric_limits<int>::max())-16384.)return false;
-  return true;
-}
-void append(std::vector<int32_t>& words,const pw::DamageSource& s){
-  words.insert(words.end(),{int32_t(s.id),bits(s.x),bits(s.y),bits(s.radius),bits(s.growth),bits(s.width),bits(s.height),
-    bits(s.widthGrowth),bits(s.heightGrowth),bits(s.angle),s.ticks,s.previousTicks,s.damage,s.accumulated,s.limit,s.cadence,
-    int32_t(s.flags),bits(s.remainingTime)});
-}
-pw::DamageSource sourceAt(const int32_t* w){
-  pw::DamageSource s;
-  s.id=uint32_t(w[0]);s.x=floating(w[1]);s.y=floating(w[2]);s.radius=floating(w[3]);s.growth=floating(w[4]);
-  s.width=floating(w[5]);s.height=floating(w[6]);s.widthGrowth=floating(w[7]);s.heightGrowth=floating(w[8]);s.angle=floating(w[9]);
-  s.ticks=w[10];s.previousTicks=w[11];s.damage=w[12];s.accumulated=w[13];s.limit=w[14];s.cadence=w[15];
-  s.flags=uint32_t(w[16]);s.remainingTime=floating(w[17]);return s;
-}
-bool capture(int stage,SavedStage& saved){
-  SavedStage next;next.present=true;next.state.nextId=playerDamageSources.nextId;
-  if(!next.state.nextId)return fail("Damage-source ID generation wrapped; snapshot unavailable");
-  next.words={int32_t(Magic),Version,stage,int32_t(next.state.nextId),0,SourceWords};
-  std::unordered_set<uint32_t> ids;int count=0;
-  for(const auto& s:playerDamageSources.sources)if(s.flags&1u){
-    if(!validSource(s)||s.id>=next.state.nextId||!ids.insert(s.id).second)return fail("Live ReimuA damage-source fields cannot be serialized safely");
-    next.state.sources[size_t(count++)]=s;append(next.words,s);
-  }
-  next.words[4]=count;saved=std::move(next);return true;
-}
-}
+        static bool armTransition(int from, int to)
+        {
+            transition.reset();
+            if (!applicable()) return true;
+            if (from != currentStage || from < 1 || from > 5 || to != from + 1)
+                return fail("Expected adjacent Reimu A stages");
+            transition = th12::playerDamageSources;
+            return true;
+        }
 
-void reset(){const auto generation=owner.generation+1;owner={};owner.generation=generation;failure.clear();}
-bool begin(bool isReplay,bool isPractice,int c,int s){
-  reset();
-  if(c<0||c>2||s<0||s>1)return fail("Invalid damage-source run identity");
-  owner.bound=true;owner.replay=isReplay;owner.practice=isPractice;owner.reimuA=c==0&&s==0;return true;
-}
-bool armTransition(int from,int to){
-  owner.carryFrom=owner.carryTo=0;
-  if(!applicable())return true;
-  if(from<1||from>5||to!=from+1||owner.currentStage!=from)return fail("Damage-source carry is not an adjacent live stage transition");
-  owner.carry=playerDamageSources;owner.carryFrom=from;owner.carryTo=to;return true;
-}
-EntryResult onBirth(int stage){
-  failure.clear();owner.result=EntryResult::NotApplicable;
-  if(!applicable())return owner.result;
-  if(stage<1||stage>7){fail("Invalid damage-source birth stage");return owner.result=EntryResult::Invalid;}
-  const bool carry=owner.carryTo==stage&&owner.carryFrom+1==stage&&owner.currentStage==owner.carryFrom;
-  // A real stage transition retains actual source slots. It never substitutes
-  // a saved replay snapshot for already active live sources (native source's
-  // early-return guard). Dead parent Bomb/beam VMs are not resurrected.
-  if(carry&&!hasActive(playerDamageSources))playerDamageSources=owner.carry;
-  owner.carryFrom=owner.carryTo=0;owner.carry={};owner.currentStage=stage;
-  if(stage==1||stage==7)return owner.result;
-  auto& saved=owner.stages[size_t(stage-2)];
-  if(owner.replay){
-    if(hasActive(playerDamageSources))return owner.result=EntryResult::PreservedTransition;
-    if(!saved.present){
-      fail("This replay has no versioned portable ReimuA damage-source snapshot for the selected stage");
-      return owner.result=EntryResult::Unavailable;
+        static bool valid(const DamageSource& src, uint32_t nextId, std::unordered_set<uint32_t>& ids)
+        {
+            if (!src.id || src.id >= nextId || !ids.insert(src.id).second ||
+                !(src.flags & 1u) || (src.flags & ~3u)) return false;
+            if (src.damage < 0 || src.accumulated < 0 || src.limit < 0 || src.cadence < 0 ||
+                src.damage > std::numeric_limits<int>::max() - src.accumulated) return false;
+            for (float field : { src.x, src.y, src.radius, src.growth, src.width, src.height,
+                                 src.widthGrowth, src.heightGrowth, src.angle, src.remainingTime })
+                if (!std::isfinite(field)) return false;
+            // Manager::tick converts remainingTime back to a signed integer.
+            return double(src.remainingTime) >= double(std::numeric_limits<int>::min()) + 16384 &&
+                   double(src.remainingTime) <= double(std::numeric_limits<int>::max()) - 16384;
+        }
+
+        static bool decode(std::span<const int32_t> packet, Manager& pool)
+        {
+            if (packet.size() < HeaderWords || packet[0] != Magic || packet[1] != Version ||
+                packet[2] < 2 || packet[2] > 6 || !packet[3] || packet[4] < 0 ||
+                size_t(packet[4]) > pool.sources.size() || packet[5] != SourceWords ||
+                packet.size() != size_t(HeaderWords + packet[4] * SourceWords))
+                return fail("Invalid DS12 header or length");
+
+            pool.nextId = uint32_t(packet[3]);
+            std::unordered_set<uint32_t> ids;
+            for (int i = 0; i < packet[4]; ++i) {
+                const auto words = packet.subspan(HeaderWords + i * SourceWords, SourceWords);
+                auto& src = pool.sources[i];
+                src.id = uint32_t(words[0]);
+                size_t index = 1;
+                for (float* dst : { &src.x, &src.y, &src.radius, &src.growth, &src.width, &src.height,
+                                    &src.widthGrowth, &src.heightGrowth, &src.angle })
+                    *dst = std::bit_cast<float>(words[index++]);
+                src.ticks = words[10];
+                src.previousTicks = words[11];
+                src.damage = words[12];
+                src.accumulated = words[13];
+                src.limit = words[14];
+                src.cadence = words[15];
+                src.flags = uint32_t(words[16]);
+                src.remainingTime = std::bit_cast<float>(words[17]);
+                if (!valid(src, pool.nextId, ids)) return fail("Invalid or duplicate DS12 source");
+            }
+            return true;
+        }
+
+        static bool load(const int32_t* words, int count)
+        {
+            failure.clear();
+            if (!applicable() || !replay || !words || count < HeaderWords)
+                return fail("Expected full Reimu A replay data");
+            Manager decoded{};
+            if (!decode({words, size_t(count)}, decoded)) return false;
+            thPracParam.reimuAPackets[words[2] - 2].assign(words, words + count);
+            return true;
+        }
+
+        static bool record(int stage, const Manager& pool)
+        {
+            if (!pool.nextId) return fail("Damage source ID overflow");
+            std::vector<int32_t> packet{Magic, Version, stage, int32_t(pool.nextId), 0, SourceWords};
+            std::unordered_set<uint32_t> ids;
+            for (const auto& src : pool.sources) {
+                if (!(src.flags & 1u)) continue;
+                if (!valid(src, pool.nextId, ids)) return fail("Invalid active damage source");
+                ++packet[4];
+                packet.push_back(int32_t(src.id));
+                for (float value : { src.x, src.y, src.radius, src.growth, src.width, src.height,
+                                     src.widthGrowth, src.heightGrowth, src.angle })
+                    packet.push_back(std::bit_cast<int32_t>(value));
+                packet.insert(packet.end(), { src.ticks, src.previousTicks, src.damage, src.accumulated,
+                    src.limit, src.cadence, int32_t(src.flags), std::bit_cast<int32_t>(src.remainingTime) });
+            }
+            thPracParam.reimuAPackets[stage - 2] = std::move(packet);
+            return true;
+        }
+
+        static const std::vector<int32_t>& stageWords(int stage)
+        {
+            static const std::vector<int32_t> empty;
+            if (!applicable() || stage < 2 || stage > 6) return empty;
+            return thPracParam.reimuAPackets[stage - 2];
+        }
+
+        static const std::string& snapshot()
+        {
+            rapidjson::StringBuffer buffer;
+            rapidjson::Writer<rapidjson::StringBuffer> out(buffer);
+            out.StartObject();
+            out.Key("schema"); out.String("th12-portable-damage-source/1");
+            out.Key("applicable"); out.Bool(applicable());
+            out.Key("replay"); out.Bool(replay);
+            out.Key("stage"); out.Int(currentStage);
+            out.Key("generation"); out.Uint(generation);
+            out.Key("entryResult"); out.Int(int(result));
+            out.Key("recordedStages"); out.StartArray();
+            for (int stage = 2; stage <= 6; ++stage)
+                if (!stageWords(stage).empty()) out.Int(stage);
+            out.EndArray();
+            out.Key("nativeBlobImport"); out.Bool(false);
+            out.Key("error"); out.String(failure.c_str());
+            out.EndObject();
+            stateBuffer.assign(buffer.GetString(), buffer.GetSize());
+            return stateBuffer;
+        }
     }
-    // Source TH12 copies only recorded active entries, compacted in order,
-    // after establishing that no existing active sources own a transition.
-    playerDamageSources=saved.state;return owner.result=EntryResult::Restored;
-  }
-  if(!capture(stage,saved))return owner.result=EntryResult::Invalid;
-  return owner.result=EntryResult::Recorded;
-}
-bool load(const int32_t* w,int count){
-  failure.clear();
-  if(!applicable()||!owner.replay)return fail("Damage-source import requires the matching ReimuA replay owner");
-  if(!w||count<HeaderWords||uint32_t(w[0])!=Magic||w[1]!=Version||w[2]<2||w[2]>6||
-    w[4]<0||w[4]>Capacity||w[5]!=SourceWords||count!=HeaderWords+w[4]*SourceWords||!uint32_t(w[3]))
-    return fail("Unknown or malformed portable ReimuA damage-source snapshot");
-  SavedStage next;next.present=true;next.state.nextId=uint32_t(w[3]);std::unordered_set<uint32_t> ids;
-  for(int index=0;index<w[4];++index){
-    const auto s=sourceAt(w+HeaderWords+index*SourceWords);
-    if(!validSource(s)||s.id>=next.state.nextId||!ids.insert(s.id).second)return fail("Invalid portable damage-source fields or duplicate identity");
-    next.state.sources[size_t(index)]=s;
-  }
-  next.words.assign(w,w+count);owner.stages[size_t(w[2]-2)]=std::move(next);return true;
-}
-const std::vector<int32_t>& stageWords(int stage){return stage>=2&&stage<=6&&owner.stages[size_t(stage-2)].present?owner.stages[size_t(stage-2)].words:empty;}
-const std::string& lastError(){return failure;}
-int snapshotSize(){return int(stateBuffer.size());}
-const std::string& snapshot(){
-  std::ostringstream out;out<<"{\"schema\":\"th12-portable-damage-source/1\",\"applicable\":"<<(applicable()?"true":"false")
-    <<",\"replay\":"<<(owner.replay?"true":"false")<<",\"stage\":"<<owner.currentStage<<",\"generation\":"<<owner.generation
-    <<",\"entryResult\":"<<int(owner.result)<<",\"recordedStages\":[";
-  bool comma=false;for(int stage=2;stage<=6;++stage)if(owner.stages[size_t(stage-2)].present){if(comma)out<<',';comma=true;out<<stage;}
-  out<<"],\"nativeBlobImport\":false,\"error\":\"";
-  for(char c:failure){if(c=='\\'||c=='\"')out<<'\\';if(c=='\n')out<<"\\n";else out<<c;}
-  out<<"\"}";stateBuffer=out.str();return stateBuffer;
-}
-}
 
     using ReplayToolState = std::array<int32_t, 3>;
     static bool live, playback, modified;
@@ -2708,14 +2744,21 @@ const std::string& snapshot(){
 
     static bool validParameters(const THPracParam& p, int diff = -1)
     {
-  if (p.mode<0||p.mode>1||p.stage<0||p.stage>6||p.score<0||p.score>9999999990LL||p.score%10||
-      p.life<0||p.life>9||p.life_fragment<0||p.life_fragment>3||p.bomb<0||p.bomb>9||
-      p.bomb_fragment<0||p.bomb_fragment>2||p.power<0||p.power>400||p.value<0||p.value>999990||
-      p.value%10||p.graze<0||p.graze>999999||p.ufo_side<0||p.ufo_side>1||
-      p.ventra_1<0||p.ventra_1>3||p.ventra_2<0||p.ventra_2>3||p.ventra_3<0||p.ventra_3>3)
-    return fail("Practice parameters are outside original TH12 bounds");
-  if ((!p.ventra_1&&(p.ventra_2||p.ventra_3))||(!p.ventra_2&&p.ventra_3))
-    return fail("Ventra slots must be filled from left to right");
+        // Match the limits of THGuiPrac even for parameters read from a replay.
+        auto within = [](int value, unsigned limit) { return unsigned(value) <= limit; };
+        if (!within(p.mode, 1) || !within(p.stage, 6) ||
+            p.score < 0 || p.score > 9999999990LL || p.score % 10 ||
+            !within(p.life, 9) || !within(p.life_fragment, 3) ||
+            !within(p.bomb, 9) || !within(p.bomb_fragment, 2) ||
+            !within(p.power, 400) || !within(p.value, 999990) || p.value % 10 ||
+            !within(p.graze, 999999) || !within(p.ufo_side, 1))
+            return fail("Practice parameters are outside original TH12 bounds");
+        bool empty = false;
+        for (int slot : {p.ventra_1, p.ventra_2, p.ventra_3}) {
+            if (!within(slot, 3)) return fail("Invalid Ventra color");
+            if (slot && empty) return fail("Ventra slots must be filled from left to right");
+            empty = !slot;
+        }
 
         if (!p.mode) return true;
         if (p.section >= 10000) {
@@ -2741,17 +2784,23 @@ const std::string& snapshot(){
     {
         failure.clear();
         if (!Sdl::enabled) return fail("THPrac disabled");
-  if (!w||(count!=20 && count!=25)||w[0]!=1||(w[5]!=0&&w[5]!=1)||(w[19]!=0&&w[19]!=1)||w[7]<0)
-    return fail("Invalid TH12 practice ABI version or word count");
-  THPracParam p{};
-  p.mode=w[1];p.stage=w[2];p.section=w[3];p.phase=w[4];p.dlg=w[5]!=0;
-  const uint64_t rawScore=uint64_t(uint32_t(w[6]))|(uint64_t(uint32_t(w[7]))<<32);
-  if (rawScore>9999999990ULL) return fail("Practice score is outside original bounds");
-  p.score=int64_t(rawScore);p.life=w[8];p.life_fragment=w[9];p.bomb=w[10];p.bomb_fragment=w[11];
-  p.power=w[12];p.value=w[13];p.graze=w[14];p.ufo_side=w[15];
-  p.ventra_1=w[16];p.ventra_2=w[17];p.ventra_3=w[18];
-  if (!validParameters(p)) return false;
-
+        // bridge.mjs::parameterWords v1. Both the original 20-word packet
+        // and its spell-angle extension populate the single purple preset.
+        if (!w || (count != 20 && count != 25) || w[0] != 1 ||
+            unsigned(w[5]) > 1 || unsigned(w[19]) > 1 || w[7] < 0)
+            return fail("Invalid TH12 practice ABI version or word count");
+        THPracParam p{};
+        p.mode = w[1];
+        p.stage = w[2];
+        p.section = w[3];
+        p.phase = w[4];
+        p.dlg = w[5] != 0;
+        p.score = (int64_t(w[7]) << 32) | uint32_t(w[6]);
+        int index = 8;
+        for (auto* value : { &p.life, &p.life_fragment, &p.bomb, &p.bomb_fragment, &p.power,
+                             &p.value, &p.graze, &p.ufo_side, &p.ventra_1, &p.ventra_2, &p.ventra_3 })
+            *value = w[index++];
+        if (!validParameters(p)) return false;
         if (count == 25) {
             p.sp_phase = w[20];
             if (unsigned(p.sp_phase) > 3) return fail("Invalid phase flags");
@@ -2761,6 +2810,7 @@ const std::string& snapshot(){
                 if (!(std::abs(*angles[i]) <= 3.1415927f)) return fail("Invalid angle");
             }
         }
+        if (!p.mode) p.reimuAPackets = std::move(thPracParam.reimuAPackets);
         thPracParam = std::move(p);
         live = modified = false;
         ++generation;
@@ -2781,26 +2831,27 @@ const std::string& snapshot(){
     {
         using namespace th12;
         if (unsigned(c)>2 || unsigned(s)>1 || unsigned(seed)>65535 || !prepare(d)) return 0;
-        const auto& config = thPracParam;
-  if (!config.mode) return startFullGame(c,s,d,seed,true);
-  SessionCarry initial;
-  initial.resources=item_system::ResourceState::initial(d);
-  initial.resources.scoreStored=int32_t(config.score/10);
-  initial.resources.lives=config.life;
-  initial.resources.lifeFragments=config.life_fragment?config.life_fragment+1:0;
-  initial.resources.bombs=config.bomb;
-  initial.resources.bombFragments=config.bomb_fragment*2;
-  initial.resources.power=config.power;
-  initial.resources.pointValueStored=config.value*100;
-  initial.graze=config.graze;initial.nativeGlobals[3]=config.graze;
-  initial.seed=uint16_t(seed);initial.displayRandom={0x1234,0};
-  for (int color:{config.ventra_1,config.ventra_2,config.ventra_3}) if (color) initial.inventory.append(color);
-  startGame(c,s,d,seed,nullptr,&initial);
-  setFullGameMode(true);
-  fullGameFlow.replay=playback;
-  spellState.replayWallClock=playback;
-  fullGameFlow.recordHeader=initial;fullGameFlow.recordHeaderReady=true;
-  return 1;
+        return startFullGame(c, s, d, seed, true);
+    }
+
+    // th12_patch_main writes these fields before the first ECL instruction.
+    // The host also needs them before option layout and the replay header
+    // snapshot, so edit its existing carry just before it enters startGame.
+    MOD_HOOK(th12::startFullGame, BEFORE_CALL, &th12::startGame)
+    void th12_patch_resources(bool practice, th12::SessionCarry& initial)
+    {
+        if (!practice || !live || thPracParam.mode != 1) return;
+        auto& resources = initial.resources;
+        resources.scoreStored = int32_t(thPracParam.score / 10);
+        resources.lives = thPracParam.life;
+        resources.lifeFragments = thPracParam.life_fragment ? thPracParam.life_fragment + 1 : 0;
+        resources.bombs = thPracParam.bomb;
+        resources.bombFragments = thPracParam.bomb_fragment * 2;
+        resources.power = thPracParam.power;
+        resources.pointValueStored = thPracParam.value * 100;
+        initial.nativeGlobals[3] = initial.graze = thPracParam.graze;
+        for (int slot : {thPracParam.ventra_1, thPracParam.ventra_2, thPracParam.ventra_3})
+            if (slot) initial.inventory.append(slot);
     }
 
     static ReplayToolState replayToolState()
@@ -2881,26 +2932,64 @@ const std::string& snapshot(){
         const int collected[]{tracker.mRVentraCount_Get, tracker.mGVentraCount_Get, tracker.mBVentraCount_Get};
         const int dropped[]{tracker.mRVentraCount_Drop, tracker.mGVentraCount_Drop, tracker.mBVentraCount_Drop, tracker.mCVentraCount_Drop};
         const int summoned[]{tracker.mRUFOCount, tracker.mGUFOCount, tracker.mBUFOCount, tracker.mCUFOCount};
-  std::ostringstream out;
-  out<<"{\"enabled\":"<<(profileEnabled?"true":"false")<<",\"active\":"<<(live?"true":"false")
-     <<",\"replay\":"<<(playback?"true":"false")<<",\"assisted\":"<<(assisted()?"true":"false")
-     <<",\"generation\":"<<generation<<",\"tools\":"<<toolFlags<<",\"params\":{\"mode\":"<<config.mode
-     <<",\"stage\":"<<config.stage<<",\"section\":"<<config.section<<",\"phase\":"<<config.phase
-     <<",\"dlg\":"<<(config.dlg?"true":"false")<<",\"score\":"<<config.score<<",\"life\":"<<config.life
-     <<",\"life_fragment\":"<<config.life_fragment<<",\"bomb\":"<<config.bomb<<",\"bomb_fragment\":"<<config.bomb_fragment
-     <<",\"power\":"<<config.power<<",\"value\":"<<config.value<<",\"graze\":"<<config.graze
-     <<",\"ufo_side\":"<<config.ufo_side<<",\"ventra_1\":"<<config.ventra_1<<",\"ventra_2\":"<<config.ventra_2
-     <<",\"ventra_3\":"<<config.ventra_3<<"},\"speed\":{";
-  out<<"\"fps\":"<<speed.fps<<",\"slow\":"<<speed.fps_replay_slow<<",\"fast\":"<<speed.fps_replay_fast
-     <<",\"debug\":"<<(speed.fps_debug_acc?"true":"false");
-  out<<"},\"tracker\":{\"misses\":"<<tracker.mMissCount<<",\"bombs\":"<<tracker.mBombCount<<",\"collected\":[";
-  for(size_t i=0;i<3;++i){if(i)out<<',';out<<collected[i];}out<<"],\"dropped\":[";
-  for(size_t i=0;i<4;++i){if(i)out<<',';out<<dropped[i];}out<<"],\"summoned\":[";
-  for(size_t i=0;i<4;++i){if(i)out<<',';out<<summoned[i];}
-  out<<"]},\"error\":\"";
-  for(char value:failure){if(value=='\\'||value=='\"')out<<'\\';if(value=='\n')out<<"\\n";else out<<value;}
-  out<<"\"}";stateBuffer=out.str();return stateBuffer;
-}
+        rapidjson::StringBuffer buffer;
+        rapidjson::Writer<rapidjson::StringBuffer> out(buffer);
+        auto flag = [&](const char* key, bool value) { out.Key(key); out.Bool(value); };
+        auto number = [&](const char* key, int64_t value) { out.Key(key); out.Int64(value); };
+        auto counts = [&](const char* key, const auto& values) {
+            out.Key(key);
+            out.StartArray();
+            for (auto value : values) out.Int(value);
+            out.EndArray();
+        };
+        out.StartObject();
+        flag("enabled", profileEnabled);
+        flag("active", live);
+        flag("replay", playback);
+        flag("assisted", assisted());
+        number("generation", generation);
+        number("tools", toolFlags);
+        out.Key("params");
+        out.StartObject();
+        number("mode", config.mode);
+        number("stage", config.stage);
+        number("section", config.section);
+        number("phase", config.phase);
+        flag("dlg", config.dlg);
+        number("score", config.score);
+        number("life", config.life);
+        number("life_fragment", config.life_fragment);
+        number("bomb", config.bomb);
+        number("bomb_fragment", config.bomb_fragment);
+        number("power", config.power);
+        number("value", config.value);
+        number("graze", config.graze);
+        number("ufo_side", config.ufo_side);
+        number("ventra_1", config.ventra_1);
+        number("ventra_2", config.ventra_2);
+        number("ventra_3", config.ventra_3);
+        out.EndObject();
+        out.Key("speed");
+        out.StartObject();
+        number("fps", speed.fps);
+        number("slow", speed.fps_replay_slow);
+        number("fast", speed.fps_replay_fast);
+        flag("debug", speed.fps_debug_acc);
+        out.EndObject();
+        out.Key("tracker");
+        out.StartObject();
+        number("misses", tracker.mMissCount);
+        number("bombs", tracker.mBombCount);
+        counts("collected", collected);
+        counts("dropped", dropped);
+        counts("summoned", summoned);
+        out.EndObject();
+        out.Key("error");
+        out.String(failure.c_str());
+        out.EndObject();
+        stateBuffer.assign(buffer.GetString(), buffer.GetSize());
+        return stateBuffer;
+    }
 
     MOD_HOOK(th12::selectStage, HEAD)
     void th12_select() { stageSelected(); }
@@ -2910,11 +2999,53 @@ const std::string& snapshot(){
     {
         if (!carry || live || th12::stageNumber == 1 || th12::stageNumber == 7) resetTracker();
         if (live && thPracParam.mode) {
+            if (!replayInitial) th12::spellState.replayWallClock = playback;
             th12::bossMusic = THBGMTest();
             th12::itemManager.tokenSideCounter = thPracParam.ufo_side;
         }
-        damage::onBirth(th12::stageNumber);
         lastFiltered = 0;
+        const int stage = th12::stageNumber;
+        if (stage == 1 && !damage::replay && !playback && !thPracParam.mode)
+            thPracParam.Reset();
+
+        using damage::EntryResult;
+        damage::failure.clear();
+        damage::result = EntryResult::NotApplicable;
+        if (!damage::applicable()) return;
+        auto& pool = th12::playerDamageSources;
+        auto active = [&] {
+            return std::any_of(pool.sources.begin(), pool.sources.end(),
+                               [](const auto& src) { return (src.flags & 1u) != 0; });
+        };
+        if (damage::transition && stage == damage::currentStage + 1 && !active())
+            pool = *damage::transition;
+        damage::transition.reset();
+        damage::currentStage = stage;
+        if (stage < 2 || stage > 6) return;
+
+        // Original th12_patch_main: a running transition takes precedence
+        // over the recorded snapshot. Only isolated playback restores slots.
+        if (damage::replay) {
+            if (active()) {
+                damage::result = EntryResult::PreservedTransition;
+                return;
+            }
+            const auto& packet = damage::stageWords(stage);
+            if (packet.empty()) {
+                damage::fail("Replay has no DS12 data for this stage");
+                damage::result = EntryResult::Unavailable;
+                return;
+            }
+            th12::pw::Manager restored{};
+            if (!damage::decode(packet, restored)) {
+                damage::result = EntryResult::Invalid;
+                return;
+            }
+            pool = restored;
+            damage::result = EntryResult::Restored;
+        } else {
+            damage::result = damage::record(stage, pool) ? EntryResult::Recorded : EntryResult::Invalid;
+        }
     }
 
     MOD_HOOK(th12::startNextStage, CANCEL_WITH)
@@ -3159,7 +3290,7 @@ const std::string& snapshot(){
         return Sdl::enabled && live && thPracParam.mode && thPracParam.section && *THOverlay::singleton().mElBgm;
     }
     int th12_practice_assisted() { return assisted(); }
-    const char* th12_practice_error(int ds) { return ds ? damage::lastError().c_str() : failure.c_str(); }
+    const char* th12_practice_error(int ds) { return ds ? damage::failure.c_str() : failure.c_str(); }
     void th12_practice_restore_tools(const int32_t* words)
     {
         if (playback && words) {
@@ -3178,7 +3309,7 @@ const std::string& snapshot(){
     const int32_t* th12_practice_damage_stage(int stage) { return damage::stageWords(stage).data(); }
     int th12_practice_damage_stage_words(int stage) { return int(damage::stageWords(stage).size()); }
     const char* th12_practice_damage_state() { return damage::snapshot().c_str(); }
-    int th12_practice_damage_state_size() { return damage::snapshotSize(); }
+    int th12_practice_damage_state_size() { return int(damage::stateBuffer.size()); }
 
     int th12_practice_ui_behavior()
     {

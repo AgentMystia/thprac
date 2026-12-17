@@ -1128,16 +1128,7 @@ namespace TH07 {
         // 110
         ecl << ecl_time << 0x0010006e << 0x0000ff00 << param110;
     }
-#ifdef THPRAC_PORTABLE
-    void ECLNameFix()
-    {
-        constexpr int sprites[] { 0x60f, 0, 0, 0x615, 0, 0x619, 0x61b, 0x61d };
-        const auto stage = thPracParam.stage;
-        if (stage >= 0 && stage < int(std::size(sprites)) && sprites[stage])
-            g_Gui.CopyEnemyNameTexture(sprites[stage]);
-    }
-
-#else
+#ifndef THPRAC_PORTABLE
     void ECLNameFix()
     {
         if (thPracParam.stage == 0) {
@@ -1161,8 +1152,36 @@ namespace TH07 {
     }
 
 #endif
+#ifdef THPRAC_PORTABLE
+    // The original section switch changes the timeline and graphics as well as
+    // the ECL. Collect those writes locally until every byte range is valid.
+    struct SectionEffects {
+        int warpCount = 0;
+        uint32_t warpTime = 0;
+        int nameFix = 0;
+        int fakeShot = -1;
+        bool stage3Background = false;
+        bool skipButterfly = false;
+
+        void ECLTimeWarp(int count, uint32_t time) { warpCount = count; warpTime = time; }
+        void ECLST3BG() { stage3Background = true; }
+        void ECLNameFix()
+        {
+            constexpr int sprites[] { 0x60f, 0, 0, 0x615, 0, 0x619, 0x61b, 0x61d };
+            nameFix = sprites[thPracParam.stage];
+        }
+        bool operator==(const SectionEffects&) const = default;
+    };
+#endif
+#ifdef THPRAC_PORTABLE
+    THPRAC_NOINLINE void THStageWarp(ECLHelper& ecl, int stage, int portion, SectionEffects& effects)
+    {
+        auto ECLTimeWarp = [&](int count, uint32_t time) { effects.ECLTimeWarp(count, time); };
+        auto ECLST3BG = [&] { effects.ECLST3BG(); };
+#else
     THPRAC_NOINLINE void THStageWarp(ECLHelper& ecl, int stage, int portion)
     {
+#endif
         if (stage == 1) {
             switch (portion) {
             case 1:
@@ -1320,8 +1339,17 @@ namespace TH07 {
             }
         }
     }
+#ifdef THPRAC_PORTABLE
+    THPRAC_NOINLINE void THPatch(ECLHelper& ecl, th_sections_t section, SectionEffects& effects)
+    {
+        auto ECLTimeWarp = [&](int count, uint32_t time) { effects.ECLTimeWarp(count, time); };
+        auto ECLST3BG = [&] { effects.ECLST3BG(); };
+        auto ECLNameFix = [&] { effects.ECLNameFix(); };
+        auto& thFakeShot = effects.fakeShot;
+#else
     THPRAC_NOINLINE void THPatch(ECLHelper& ecl, th_sections_t section)
     {
+#endif
         auto lunasa = [&]() {
             thFakeShot = 0;
             ecl << pair{0x4f08, 1} << pair{0x4f30, 1} << pair{0x4f74, 1} << pair{0x4f9c, 1};
@@ -1694,7 +1722,7 @@ namespace TH07 {
         case THPrac::TH07::TH07_ST6_BOSS10:
             ECLNameFix();
 #ifdef THPRAC_PORTABLE
-            skipButterflySpawn = true;
+            effects.skipButterfly = true;
 #else
             th07_rb.Enable();
 #endif
@@ -2026,9 +2054,45 @@ namespace TH07 {
         }
     }
 #ifdef THPRAC_PORTABLE
-    THPRAC_NOINLINE void THSectionPatch(ECLHelper& ecl)
+    THPRAC_NOINLINE bool THSectionPatch(std::span<uint8_t> bytes, SectionEffects& result)
     {
-        if (thPracParam.section) g_Player.playerState = PLAYER_STATE_ALIVE;
+        const auto stage = thPracParam.stage;
+        const auto section = thPracParam.section;
+        if (thPracParam.mode != 1 || !section) return true;
+        // Retail ECL fingerprints from the original eight-stage regression.
+        constexpr uint32_t crc[] { 0xb0aec128, 0xb5b3ccc6, 0x034533b8, 0x794f283e,
+                                   0x49e331a9, 0x92758a31, 0x22ebe51d, 0xbfa7c466 };
+        if (unsigned(stage) >= std::size(crc) || bytes.empty() ||
+            SDL_crc32(0, bytes.data(), bytes.size()) != crc[stage]) return false;
+        const bool chapter = section >= 10000 && section < 20000;
+        if (chapter) {
+            const auto& counts = THGuiPrac::mChapterSetup[stage];
+            const int portion = section % 100;
+            if (section / 100 != 101 + stage || portion < 1 || portion > counts[0] + counts[1])
+                return false;
+        } else {
+            bool found = false;
+            auto search = [&](const auto& groups) {
+                for (const auto& group : groups)
+                    for (auto id : group) found |= id == section;
+            };
+            search(th_sections_cba[stage]);
+            search(th_sections_cbt[stage]);
+            if (!found) return false;
+        }
+
+        std::vector<uint8_t> copy(bytes.begin(), bytes.end());
+        std::span<uint8_t> files[]{copy};
+        ECLHelper ecl;
+        ecl.SetBaseAddr(files);
+        SectionEffects pending;
+        if (chapter) THStageWarp(ecl, stage + 1, section % 100, pending);
+        else THPatch(ecl, th_sections_t(section), pending);
+        if (!ecl.valid) return false;
+        std::copy(copy.begin(), copy.end(), bytes.begin());
+        result = pending;
+        return true;
+    }
 #else
     THPRAC_NOINLINE void THSectionPatch()
     {
@@ -2038,7 +2102,6 @@ namespace TH07 {
         ECLHelper ecl;
         ecl.SetBaseAddr((void*)GetMemAddr(0x1347938));
 
-#endif
         auto section = thPracParam.section;
         if (section >= 10000 && section < 20000) {
             int stage = (section - 10000) / 100;
@@ -2048,6 +2111,8 @@ namespace TH07 {
             THPatch(ecl, (th_sections_t)section);
         }
     }
+
+#endif
 
 #ifdef THPRAC_PORTABLE
     void THSetPoint()
@@ -2140,28 +2205,46 @@ namespace TH07 {
         }
     }
 
-#ifndef THPRAC_PORTABLE
     void RenderBtHitbox(ImDrawList* p)
     {
         // show hitbox
         if (g_show_bullet_hitbox) {
+#ifdef THPRAC_PORTABLE
+            const auto game_state = g_GameManager.flags;
+#else
             DWORD game_state = *(DWORD*)(0x62F648);
+#endif
             if (((game_state & 0x1) || (game_state & 0x8) || (thPracParam.mode)) && (game_state & 0x4)) {
                 p->PushClipRect({ 32.0f, 16.0f }, { 416.0f, 464.0f });
                 ImVec2 stage_pos = { 32.0f, 16.0f };
 
+#ifdef THPRAC_PORTABLE
+                ImVec2 plpos1{g_Player.hitboxTopLeft.x, g_Player.hitboxTopLeft.y};
+                ImVec2 plpos2{g_Player.hitboxBottomRight.x, g_Player.hitboxBottomRight.y};
+#else
                 ImVec2 plpos1 = *(ImVec2*)(0x4BE420);
                 ImVec2 plpos2 = *(ImVec2*)(0x004BE42C);
+#endif
                 float plhit = plpos2.x - plpos1.x;
 
                 // bullet hitbox
                 for (int i = 0; i < 1024; i++) {
+#ifdef THPRAC_PORTABLE
+                    const auto& bullet = g_BulletManager.bullets[1023 - i];
+                    if (bullet.state != 1) {
+#else
                     DWORD pbt = 0x0062F958 + 0xB8C0 + 0x35A000 - 0xD68 * i - 0xD68;
                     if (*(DWORD*)(pbt + 0xBFC) != 1) {
+#endif
                         continue;
                     }
+#ifdef THPRAC_PORTABLE
+                    ImVec2 pos{bullet.pos.x, bullet.pos.y};
+                    ImVec2 hit{bullet.sprites.grazeSize.x, bullet.sprites.grazeSize.y};
+#else
                     ImVec2 pos = *(ImVec2*)(pbt + 0xB8C);
                     ImVec2 hit = *(ImVec2*)(pbt + 0xB7C);
+#endif
 
                     ImVec2 p1 = { pos.x - hit.x * 0.5f - plhit * 0.5f + stage_pos.x, pos.y - hit.y * 0.5f - plhit * 0.5f + stage_pos.y };
                     ImVec2 p2 = { pos.x + hit.x * 0.5f + plhit * 0.5f + stage_pos.x, pos.y + hit.y * 0.5f + plhit * 0.5f + stage_pos.y };
@@ -2171,23 +2254,51 @@ namespace TH07 {
 
                 // laser hitbox
                 for (int i = 0; i < 64; i++) {
+#ifdef THPRAC_PORTABLE
+                    const auto& laser = g_BulletManager.lasers[i];
+                    const auto is_used = laser.isInUse;
+#else
                     DWORD pls = 0x00995F80 + 0x4EC * i;
                     DWORD is_used = *(DWORD*)(pls + 0x4D4);
+#endif
                     if (is_used) {
+#ifdef THPRAC_PORTABLE
+                        ImVec2 pos{laser.pos.x, laser.pos.y};
+                        float angle = laser.angle;
+                        float quat_width = laser.width * 0.5f * 0.5f;
+#else
                         ImVec2 pos = *(ImVec2*)(pls + 0x498);
                         float angle = *(float*)(pls + 0x4A4);
                         float quat_width = *(float*)(pls + 0x4B4) * 0.5f * 0.5f;
+#endif
                         float half_width_pl = plhit * 0.5f;
+#ifdef THPRAC_PORTABLE
+                        float start_ofs = laser.startOffset;
+                        float end_ofs = laser.endOffset;
+                        int state = laser.state;
+#else
                         float start_ofs = *(float*)(pls + 0x4A8);
                         float end_ofs = *(float*)(pls + 0x4AC);
                         int state = *(DWORD*)(pls + 0x4E8);
+#endif
 
+#ifdef THPRAC_PORTABLE
+                        int start_time_graze = laser.hitboxStartTime;
+                        int end_time_graze = laser.hitboxEndTime;
+                        int time_cur_state = laser.timer.current;
+                        float sub_frame = laser.timer.subFrame;
+#else
                         int start_time_graze = *(DWORD*)(pls + 0x4C4);
                         int end_time_graze = *(DWORD*)(pls + 0x4D0);
                         int time_cur_state = *(DWORD*)(pls + 0x4E0);
                         float sub_frame = *(float*)(pls + 0x4DC);
+#endif
                         if (state == 0) {
+#ifdef THPRAC_PORTABLE
+                            int state_change_time_hit = laser.startTime;
+#else
                             int state_change_time_hit = *(DWORD*)(pls + 0x4C0);
+#endif
                             float l2 = 0.0f;
                             if (time_cur_state <= state_change_time_hit - std::max(30, state_change_time_hit)) {
                                 l2 = 1.2f * 0.5f;
@@ -2199,7 +2310,11 @@ namespace TH07 {
                             end_ofs = mid + l2;
                         }
                         if (state == 2) {
+#ifdef THPRAC_PORTABLE
+                            int state_change_time_disappear = laser.endTime;
+#else
                             int state_change_time_disappear = *(DWORD*)(pls + 0x4CC);
+#endif
                             float l2 = 0.0f;
                             if (state_change_time_disappear > 0) {
                                 l2 = quat_width - quat_width * ((float)time_cur_state + sub_frame) / (float)state_change_time_disappear;
@@ -2234,6 +2349,8 @@ namespace TH07 {
             }
         }
     }
+
+#ifndef THPRAC_PORTABLE
     bool g_read_midi = 0;
     HOOKSET_DEFINE(THMainHook)
     PATCH_DY(th07_reacquire_input, 0x430f03, "0000000074")
@@ -2572,99 +2689,6 @@ namespace TH07 {
     })
     HOOKSET_ENDDEF()
 #else
-    void RenderBtHitbox(ImDrawList* p, bool enabled)
-    {
-        // show hitbox
-        if (enabled) {
-            const auto game_state = g_GameManager.flags;
-            if (((game_state & 0x1) || (game_state & 0x8) || (thPracParam.mode == 1)) && (game_state & 0x4)) {
-                p->PushClipRect({ 32.0f, 16.0f }, { 416.0f, 464.0f });
-                ImVec2 stage_pos = { 32.0f, 16.0f };
-
-                ImVec2 plpos1{g_Player.hitboxTopLeft.x, g_Player.hitboxTopLeft.y};
-                ImVec2 plpos2{g_Player.hitboxBottomRight.x, g_Player.hitboxBottomRight.y};
-                float plhit = plpos2.x - plpos1.x;
-
-                // bullet hitbox
-                for (int i = 0; i < 1024; i++) {
-                    const auto& bullet = g_BulletManager.bullets[1023 - i];
-                    if (bullet.state != 1) {
-                        continue;
-                    }
-                    ImVec2 pos{bullet.pos.x, bullet.pos.y};
-                    ImVec2 hit{bullet.sprites.grazeSize.x, bullet.sprites.grazeSize.y};
-
-                    ImVec2 p1 = { pos.x - hit.x * 0.5f - plhit * 0.5f + stage_pos.x, pos.y - hit.y * 0.5f - plhit * 0.5f + stage_pos.y };
-                    ImVec2 p2 = { pos.x + hit.x * 0.5f + plhit * 0.5f + stage_pos.x, pos.y + hit.y * 0.5f + plhit * 0.5f + stage_pos.y };
-                    p->AddRectFilled(p1, p2, 0x88002288);
-                    p->AddRect(p1, p2, 0xFFFFFFFF, 0.0f);
-                }
-
-                // laser hitbox
-                for (int i = 0; i < 64; i++) {
-                    const auto& laser = g_BulletManager.lasers[i];
-                    const auto is_used = laser.isInUse;
-                    if (is_used) {
-                        ImVec2 pos{laser.pos.x, laser.pos.y};
-                        float angle = laser.angle;
-                        float quat_width = laser.width * 0.5f * 0.5f;
-                        float half_width_pl = plhit * 0.5f;
-                        float start_ofs = laser.startOffset;
-                        float end_ofs = laser.endOffset;
-                        int state = laser.state;
-
-                        int start_time_graze = laser.hitboxStartTime;
-                        int end_time_graze = laser.hitboxEndTime;
-                        int time_cur_state = laser.timer.current;
-                        float sub_frame = laser.timer.subFrame;
-                        if (state == 0) {
-                            int state_change_time_hit = laser.startTime;
-                            float l2 = 0.0f;
-                            if (time_cur_state <= state_change_time_hit - std::max(30, state_change_time_hit)) {
-                                l2 = 1.2f * 0.5f;
-                            } else {
-                                l2 = quat_width * ((float)time_cur_state + sub_frame) / (float)state_change_time_hit;
-                            }
-                            float mid = (start_ofs + end_ofs) * 0.5f;
-                            start_ofs = mid - l2;
-                            end_ofs = mid + l2;
-                        }
-                        if (state == 2) {
-                            int state_change_time_disappear = laser.endTime;
-                            float l2 = 0.0f;
-                            if (state_change_time_disappear > 0) {
-                                l2 = quat_width - quat_width * ((float)time_cur_state + sub_frame) / (float)state_change_time_disappear;
-                            }
-                            float mid = (start_ofs + end_ofs) * 0.5f;
-                            start_ofs = mid - l2;
-                            end_ofs = mid + l2;
-                        }
-                        if (state == 1 || (state == 0 && time_cur_state >= start_time_graze) || (state == 2 && time_cur_state < end_time_graze)) {
-                            float c = cosf(angle);
-                            float s = sinf(angle);
-                            ImVec2 hitpos[4] = {
-                                { start_ofs - half_width_pl, -quat_width - half_width_pl },
-                                { end_ofs + half_width_pl, -quat_width - half_width_pl },
-                                { end_ofs + half_width_pl, quat_width + half_width_pl },
-                                { start_ofs - half_width_pl, quat_width + half_width_pl }
-                            };
-                            auto RotPos = [](ImVec2 p, float c, float s) -> ImVec2 {
-                                return { p.x * c - p.y * s, p.x * s + p.y * c };
-                            };
-                            for (int j = 0; j < 4; j++) {
-                                hitpos[j] = RotPos(hitpos[j], c, s);
-                                hitpos[j].x += pos.x + stage_pos.x;
-                                hitpos[j].y += pos.y + stage_pos.y;
-                            }
-                            p->AddQuad(hitpos[0], hitpos[1], hitpos[2], hitpos[3], 0xFFFFFF00);
-                            p->AddQuadFilled(hitpos[0], hitpos[1], hitpos[2], hitpos[3], 0x88002288);
-                        }
-                    }
-                }
-                p->PopClipRect();
-            }
-        }
-    }
 
 
     bool THGuiCreate(int locale)
@@ -2711,7 +2735,7 @@ namespace TH07 {
             KeysHUD(7, { 1280.0f, 0.0f }, { 833.0f, 0.0f }, g_adv_igi_options.keyboard_style);
         }
         auto* p = ImGui::GetOverlayDrawList();
-        RenderBtHitbox(p, g_show_bullet_hitbox);
+        RenderBtHitbox(p);
         RenderLockTimer(p);
         GameUpdateOuter(p, 7);
         bool drawCursor = THAdvOptWnd::StaticUpdate() || THGuiPrac::singleton().IsOpen();
@@ -2809,7 +2833,13 @@ namespace TH07 {
     void th07_patch_main(GameManager* arg)
     {
         skipButterflySpawn = false;
+        thFakeShot = -1;
         if (thPracParam.mode == 1 && arg->globals) {
+            SectionEffects patch;
+            if (!THSectionPatch(loadedScript, patch)) {
+                THReset();
+                return;
+            }
             auto& data = *arg->globals;
             arg->SetLivesRemaining(int(thPracParam.life));
             arg->SetBombsRemainingAndComputeCsum(int(thPracParam.bomb));
@@ -2829,13 +2859,13 @@ namespace TH07 {
                 arg->rank.rank = thPracParam.rank;
                 if (thPracParam.rankLock) arg->rank.minRank = arg->rank.maxRank = thPracParam.rank;
             }
-            if (thPracParam.section && !loadedScript.empty()) {
-                auto copy = std::vector<uint8_t>(loadedScript.begin(),loadedScript.end());
-                std::span<uint8_t> files[]{ copy };
-                ECLHelper ecl;
-                ecl.SetBaseAddr(files);
-                THSectionPatch(ecl);
-                if (ecl.valid) std::copy(copy.begin(), copy.end(), loadedScript.begin());
+            if (thPracParam.section) {
+                g_Player.playerState = PLAYER_STATE_ALIVE;
+                if (patch.nameFix && g_AnmManager) g_Gui.CopyEnemyNameTexture(patch.nameFix);
+                if (patch.stage3Background) ECLST3BG();
+                if (patch.warpCount) ECLTimeWarp(patch.warpCount, patch.warpTime);
+                thFakeShot = patch.fakeShot;
+                skipButterflySpawn = patch.skipButterfly;
             }
         }
         g_gamefence = 1;
@@ -2923,12 +2953,16 @@ namespace TH07 {
         if (THAdvOptWnd::singleton().IsOpen()) return 0;
         if (g_Supervisor.curState != 2 || g_GameManager.replay) return sampled;
         bool keys[256]{};
-        constexpr unsigned codes[]{'Z','X',VK_SHIFT,VK_ESCAPE,VK_UP,VK_DOWN,VK_LEFT,VK_RIGHT};
+        constexpr unsigned codes[]{'Z','X',VK_LSHIFT,VK_ESCAPE,VK_UP,VK_DOWN,VK_LEFT,VK_RIGHT};
         for (unsigned i=0; i<std::size(codes); ++i) keys[codes[i]] = sampled & (1u << i);
+        keys['R'] = sampled & TH_BUTTON_RESET;
         GetKeyboardState_Changed(keys);
+        keys[VK_LSHIFT] = keys[VK_SHIFT];
         for (unsigned i=0; i<std::size(codes); ++i)
             if (keys[codes[i]]) sampled |= 1u << i;
             else sampled &= ~(1u << i);
+        if (keys['R']) sampled |= TH_BUTTON_RESET;
+        else sampled &= ~TH_BUTTON_RESET;
         return sampled;
     }
 

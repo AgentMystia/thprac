@@ -42,17 +42,6 @@ std::wstring LauncherGetDataDir()
 }
 #else
 std::string LauncherGetDataDir() { return th10::sdl_host_path("/savesth10/") + "/"; }
-namespace Gui {
-const char* LocaleFontPath()
-{
-#ifdef __EMSCRIPTEN__
-    return "/unifont.otf";
-#else
-    static const std::string installed = std::string(SDL_GetBasePath()) + "unifont.otf";
-    return installed.c_str();
-#endif
-}
-}
 #endif
 #endif
 namespace TH10 {
